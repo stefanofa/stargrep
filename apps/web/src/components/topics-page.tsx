@@ -1,6 +1,8 @@
 import { Button, EmptyTile, RepoIcon, Tile } from "@stargrep/ui";
 import { Link, useLoaderData, useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
+import type { Session } from "../lib/page-data.ts";
+import { canonicalLinks, previewMeta, siteTitle } from "../lib/preview.ts";
 import { api, type TopicCount, type TopicsList, type Viewer } from "../lib/rpc.ts";
 import { topicVisual } from "../lib/topic-visual.ts";
 import { formatCount, peopleCount } from "../lib/whose.ts";
@@ -45,7 +47,7 @@ const topicsOf = async (login: string): Promise<ReadonlyArray<YourTopic>> => {
     .slice(0, yoursShown);
 };
 
-export const firstTopics = async (viewer: Viewer | null): Promise<FirstTopics> => {
+const firstTopics = async (viewer: Viewer | null): Promise<FirstTopics> => {
   const [list, yours] = await Promise.all([
     api()
       .listTopics({ limit: topicsShown })
@@ -56,6 +58,24 @@ export const firstTopics = async (viewer: Viewer | null): Promise<FirstTopics> =
     viewer === null ? [] : topicsOf(viewer.login).catch(() => []),
   ]);
   return { ...list, yours };
+};
+
+const path = "/topics";
+
+// The route's loader: the topics, the viewer's own first, and the page's head.
+export const topicsPage = async (session: Session | undefined) => {
+  if (session === undefined) throw new Error("no session");
+  return {
+    first: await firstTopics(session.viewer),
+    head: {
+      meta: previewMeta(session.site, {
+        title: `GitHub topics by what developers star · ${siteTitle}`,
+        description: "GitHub topics ranked by what developers actually star, each searchable in plain words.",
+        path,
+      }),
+      links: canonicalLinks(session.site, path),
+    },
+  };
 };
 
 type Found =

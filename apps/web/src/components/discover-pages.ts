@@ -3,5 +3,5 @@
 // of its own split the landing entry and cost it about 2 KB.
 
 export { DiscoverHead, discoverBody } from "./discover-head.tsx";
-export { firstPeople, PeoplePage } from "./people-page.tsx";
-export { firstTopics, TopicsPage } from "./topics-page.tsx";
+export { PeoplePage, peoplePage } from "./people-page.tsx";
+export { TopicsPage, topicsPage } from "./topics-page.tsx";
