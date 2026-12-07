@@ -135,7 +135,7 @@ const defaults = {
     lookup: unexpected("facets.lookup"),
   },
   monthlyPicks: {
-    optedIn: unexpected("monthlyPicks.optedIn"),
+    read: unexpected("monthlyPicks.read"),
     set: unexpected("monthlyPicks.set"),
   },
   starImports: {

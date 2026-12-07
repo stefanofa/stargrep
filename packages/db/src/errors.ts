@@ -110,7 +110,7 @@ export const Operation = Schema.Literals([
   "facets.held",
   "facets.matching",
   "facets.lookup",
-  "monthlyPicks.optedIn",
+  "monthlyPicks.read",
   "monthlyPicks.set",
   "starImports.claim",
   "starImports.heartbeat",
