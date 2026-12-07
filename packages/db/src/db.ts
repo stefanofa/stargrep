@@ -26,6 +26,7 @@ import * as StarImports from "./queries/star-imports.ts";
 import * as Stars from "./queries/stars.ts";
 import * as SyncRequests from "./queries/sync-requests.ts";
 import * as Topics from "./queries/topics.ts";
+import * as Trending from "./queries/trending.ts";
 import * as Usage from "./queries/usage.ts";
 
 export type {
@@ -160,6 +161,8 @@ export type {
   TopicsQuery,
 } from "./queries/topics.ts";
 export { canonicalTopic, topicAliases, topicRule } from "./queries/topics.ts";
+export type { TrendingPage, TrendingPeriod } from "./queries/trending.ts";
+export { trendingRule } from "./queries/trending.ts";
 export type { UsageCall, UsageCounts, UsageDay } from "./queries/usage.ts";
 export { enrichFailureCap, summaryPolicy } from "./schema.ts";
 
@@ -182,6 +185,7 @@ export class Db extends Context.Service<
     readonly people: People.Queries;
     readonly follows: Follows.Queries;
     readonly topics: Topics.Queries;
+    readonly trending: Trending.Queries;
   }
 >()("@stargrep/db/db") {}
 
@@ -258,6 +262,7 @@ const layerWith = (options: Options, refreshConnection: Option.Option<Layer.Laye
           people: yield* People.make,
           follows: yield* Follows.make,
           topics: yield* Topics.make,
+          trending: yield* Trending.make,
         });
       }),
     ).pipe(Layer.provide(Digest.layerWebCrypto)),

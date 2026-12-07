@@ -142,6 +142,8 @@ export const Operation = Schema.Literals([
   "topics.page",
   "topics.size",
   "topics.resolve",
+  "trending.refresh",
+  "trending.page",
 ]);
 export type Operation = typeof Operation.Type;
 

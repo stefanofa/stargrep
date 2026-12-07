@@ -559,6 +559,19 @@ export const topics = pgTable("topics", {
   about: text("about"),
 });
 
+// The spans the trending page covers, each counted back from the nightly refresh.
+export const trendingPeriod = pgEnum("trending_period", ["week", "month"]);
+
+// What synced developers starred most in each period, as of the nightly refresh: the repos as [repo ID, developers]
+// pairs, most developers first, and the topics with a page that the most of those repos belong to.
+export const trending = pgTable("trending", {
+  period: trendingPeriod("period").primaryKey(),
+  since: time("since").notNull(),
+  until: time("until").notNull(),
+  repos: jsonb("repos").notNull().default([]),
+  topics: jsonb("topics").notNull().default([]),
+});
+
 export const follows = pgTable(
   "follows",
   {
