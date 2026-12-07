@@ -174,6 +174,11 @@ const db = makeDb({
         released: 0,
       }),
   },
+  // Every viewer has monthly picks off, and GitHub gave each a verified address.
+  monthlyPicks: {
+    read: () => Effect.succeed({ optedIn: false, to: "octodone@example.test" }),
+    set: () => Effect.succeed(true),
+  },
   // The page viewer follows nobody.
   follows: {
     list: () => Effect.succeed([]),

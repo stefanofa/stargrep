@@ -360,6 +360,8 @@ describe("a stars page from the Worker to the browser", () => {
     expect(page.html).toMatch(/<nav aria-label="your page"[^>]*>.*<a [^>]*aria-current="page"[^>]*href="\/"/);
     expect(lit(page.html)).toEqual(["you", "you"]);
     expect(page.html).toContain("only you see this");
+    expect(page.html).toMatch(/<button[^>]*role="switch" aria-checked="false"[^>]*>/);
+    expect(page.html).toContain("it goes to octodone@…test. nothing is sent yet.");
     expect(page.requested).toEqual([]);
 
     process.env.STARGREP_SIGNED_IN = "octodone";

@@ -83,6 +83,7 @@ export const pageFor = (request: PageRequest, { viewer, config, repoStars, site 
     refusal: null,
     opened: null,
     view: storedView(document.cookie) ?? null,
+    picks: null,
   };
 };
 
@@ -502,7 +503,7 @@ export function Stars({ data, onPose }: { data: PageData; onPose: (pose: PipPose
         similar={<SimilarRepos rows={similarRows(similar, links, whose)} onOpen={openSimilar} />}
         topics={<TopicChips topics={(opened ?? stray)?.topics ?? []} />}
       />
-      {audience.by === "owner" && <AccountRow />}
+      {audience.by === "owner" && <AccountRow picks={data.picks} />}
     </>
   );
 }
