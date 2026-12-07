@@ -333,7 +333,7 @@ describe("a stars page from the Worker to the browser", () => {
     await waitFor(() => expect(document.querySelector("[role=dialog] h2")?.textContent).toBe("asciinema"));
     expect(errors).toEqual([]);
 
-    const plain = await renderOnServer("/stefanofa", undefined, { STARGREP_HELD_STARS: "1" });
+    const plain = await renderOnServer("/@stefanofa", undefined, { STARGREP_HELD_STARS: "1" });
     expect(plain.status).toBe(200);
     expect(plain.html).not.toContain(">mobile-mcp</a>");
   }, 60_000);
