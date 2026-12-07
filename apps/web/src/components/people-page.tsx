@@ -2,7 +2,9 @@ import { Button, ChevronIcon, Chip, cn, EmptyTile, RadioMenu } from "@stargrep/u
 import { getRouteApi, Link, useLoaderData, useRouter } from "@tanstack/react-router";
 import { type FormEvent, useId, useState } from "react";
 import { useFollows } from "../lib/follows.ts";
-import { type PeopleAsked, usePeoplePages } from "../lib/people.ts";
+import type { Session } from "../lib/page-data.ts";
+import { firstPeople, type PeopleAsked, usePeoplePages } from "../lib/people.ts";
+import { canonicalLinks, previewMeta, siteTitle } from "../lib/preview.ts";
 import type { People, PeopleSort } from "../lib/rpc.ts";
 import { loginPage, typedLogin, typedLoginParam } from "../lib/stars-route.ts";
 import { wallNow } from "../lib/wall-clock.ts";
@@ -11,7 +13,32 @@ import { DiscoverHead, discoverBody, fieldBox } from "./discover-head.tsx";
 import { Page } from "./page.tsx";
 import { PersonCard, PersonCardPlaceholder } from "./person-card.tsx";
 
-export { firstPeople } from "../lib/people.ts";
+const path = "/people";
+
+// The route's loader: the first page of people, in the order and topic the address asks for, and the page's head. A
+// signed-in viewer sees the people most like them first, and anyone else who starred something last.
+export const peoplePage = async (
+  deps: { readonly sort?: PeopleSort | undefined; readonly topic?: string | undefined },
+  session: Session | undefined,
+) => {
+  if (session === undefined) throw new Error("no session");
+  const asked = {
+    sort: deps.sort ?? (session.viewer === null ? "recently-active" : "most-like-you"),
+    topic: deps.topic,
+  } as const;
+  return {
+    asked,
+    first: await firstPeople(asked),
+    head: {
+      meta: previewMeta(session.site, {
+        title: `people and the GitHub repos they star · ${siteTitle}`,
+        description: "Pick a developer and search their starred GitHub repos in plain words.",
+        path,
+      }),
+      links: canonicalLinks(session.site, path),
+    },
+  };
+};
 
 const route = getRouteApi("/people");
 

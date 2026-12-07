@@ -1,11 +1,13 @@
 import { Button, buttonVariants, Chip, cn, EmptyTile, Pip, Skeleton, Tile } from "@stargrep/ui";
-import { Link, useLoaderData, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import { Link, redirect, useLoaderData, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { avatarOf } from "../lib/avatar.ts";
 import { checkedAgo, when } from "../lib/follow-time.ts";
 import { follow, type Refusal, useFollows } from "../lib/follows.ts";
 import { useGitHubFollowing } from "../lib/github-following.ts";
 import { useLeaving } from "../lib/leaving.ts";
+import type { Session } from "../lib/page-data.ts";
+import { indexing, previewMeta, siteTitle } from "../lib/preview.ts";
 import { api, type FollowedPerson } from "../lib/rpc.ts";
 import { loginPage } from "../lib/stars-route.ts";
 import { wallNow } from "../lib/wall-clock.ts";
@@ -17,13 +19,31 @@ export type FollowedPeople =
   | { readonly kind: "found"; readonly people: ReadonlyArray<FollowedPerson>; readonly at: number }
   | { readonly kind: "failed" };
 
-export const loadFollowedPeople = (): Promise<FollowedPeople> =>
+const loadFollowedPeople = (): Promise<FollowedPeople> =>
   api()
     .followedPeople()
     .then(
       ({ people }): FollowedPeople => ({ kind: "found", people, at: wallNow() }),
       (): FollowedPeople => ({ kind: "failed" }),
     );
+
+const path = "/following/people";
+
+// The route's loader: the people the viewer follows, and the page's head. Signed out, it leads to /following.
+export const followedPeoplePage = async (session: Session | undefined) => {
+  if (session === undefined) throw new Error("no session");
+  if (session.viewer === null) throw redirect({ to: "/following" });
+  const title = `people you follow · ${siteTitle}`;
+  return {
+    people: await loadFollowedPeople(),
+    head: {
+      meta: [
+        ...previewMeta(session.site, { title, description: title, path }),
+        ...indexing(session.site, path, false).meta,
+      ],
+    },
+  };
+};
 
 export type PeopleOrder = "recent" | "name" | "quiet";
 

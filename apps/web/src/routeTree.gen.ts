@@ -17,6 +17,7 @@ import { Route as SearchRouteImport } from './routes/search'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TrendingRouteImport } from './routes/trending'
 import { Route as Char123LoginChar125RouteImport } from './routes/{-$login}'
+import { Route as OwnerRepoRouteImport } from './routes/$owner.$repo'
 import { Route as AtChar123loginChar125PeopleRouteImport } from './routes/@{$login}_.people'
 import { Route as AtChar123loginChar125TasteRouteImport } from './routes/@{$login}_.taste'
 import { Route as FollowingIndexRouteImport } from './routes/following.index'
@@ -64,6 +65,11 @@ const Char123LoginChar125Route = Char123LoginChar125RouteImport.update({
   path: '/{-$login}',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OwnerRepoRoute = OwnerRepoRouteImport.update({
+  id: '/$owner/$repo',
+  path: '/$owner/$repo',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AtChar123loginChar125PeopleRoute =
   AtChar123loginChar125PeopleRouteImport.update({
     id: '/@{$login}_/people',
@@ -106,6 +112,7 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/trending': typeof TrendingRoute
   '/{-$login}': typeof Char123LoginChar125Route
+  '/$owner/$repo': typeof OwnerRepoRoute
   '/@{$login}/people': typeof AtChar123loginChar125PeopleRoute
   '/@{$login}/taste': typeof AtChar123loginChar125TasteRoute
   '/following/people': typeof FollowingPeopleRoute
@@ -122,6 +129,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/trending': typeof TrendingRoute
   '/{-$login}': typeof Char123LoginChar125Route
+  '/$owner/$repo': typeof OwnerRepoRoute
   '/@{$login}/people': typeof AtChar123loginChar125PeopleRoute
   '/@{$login}/taste': typeof AtChar123loginChar125TasteRoute
   '/following/people': typeof FollowingPeopleRoute
@@ -139,6 +147,7 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/trending': typeof TrendingRoute
   '/{-$login}': typeof Char123LoginChar125Route
+  '/$owner/$repo': typeof OwnerRepoRoute
   '/@{$login}_/people': typeof AtChar123loginChar125PeopleRoute
   '/@{$login}_/taste': typeof AtChar123loginChar125TasteRoute
   '/following/people': typeof FollowingPeopleRoute
@@ -157,6 +166,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/trending'
     | '/{-$login}'
+    | '/$owner/$repo'
     | '/@{$login}/people'
     | '/@{$login}/taste'
     | '/following/people'
@@ -173,6 +183,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/trending'
     | '/{-$login}'
+    | '/$owner/$repo'
     | '/@{$login}/people'
     | '/@{$login}/taste'
     | '/following/people'
@@ -189,6 +200,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/trending'
     | '/{-$login}'
+    | '/$owner/$repo'
     | '/@{$login}_/people'
     | '/@{$login}_/taste'
     | '/following/people'
@@ -206,6 +218,7 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   TrendingRoute: typeof TrendingRoute
   Char123LoginChar125Route: typeof Char123LoginChar125Route
+  OwnerRepoRoute: typeof OwnerRepoRoute
   AtChar123loginChar125PeopleRoute: typeof AtChar123loginChar125PeopleRoute
   AtChar123loginChar125TasteRoute: typeof AtChar123loginChar125TasteRoute
   FollowingPeopleRoute: typeof FollowingPeopleRoute
@@ -272,6 +285,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char123LoginChar125RouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/$owner/$repo': {
+      id: '/$owner/$repo'
+      path: '/$owner/$repo'
+      fullPath: '/$owner/$repo'
+      preLoaderRoute: typeof OwnerRepoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/@{$login}_/people': {
       id: '/@{$login}_/people'
       path: '/@{$login}/people'
@@ -326,6 +346,7 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   TrendingRoute: TrendingRoute,
   Char123LoginChar125Route: Char123LoginChar125Route,
+  OwnerRepoRoute: OwnerRepoRoute,
   AtChar123loginChar125PeopleRoute: AtChar123loginChar125PeopleRoute,
   AtChar123loginChar125TasteRoute: AtChar123loginChar125TasteRoute,
   FollowingPeopleRoute: FollowingPeopleRoute,

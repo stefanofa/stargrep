@@ -7,7 +7,7 @@ import { after } from "../lib/wall-clock.ts";
 export interface Shared {
   readonly path: string;
   readonly title: string;
-  readonly event: "person_shared" | "topic_shared";
+  readonly event: "person_shared" | "topic_shared" | "repo_shared";
 }
 
 // A person's page lives at /@login, which every login answers at.

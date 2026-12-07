@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { SyncStatus, Topic } from "../src/lib/rpc.ts";
+import type { RepoPage, SyncStatus, Topic } from "../src/lib/rpc.ts";
 import type { CardSource } from "../src/server/card/account.ts";
+import type { RepoCardSource } from "../src/server/card/repo.ts";
 import { serveCard } from "../src/server/card/serve.tsx";
 import type { TopicCardSource } from "../src/server/card/topic.ts";
 import { workerCache } from "../src/server/icons.ts";
@@ -30,7 +31,16 @@ const topicPage: Topic = {
   people: [],
 };
 
-const source = (reads: { count: number }, fail = false, imported = true): CardSource & TopicCardSource => ({
+type Source = CardSource & TopicCardSource & RepoCardSource;
+
+const repoPage = {
+  repo: { ...listed, owner: "expressjs", name: "express" },
+  devs: 2400,
+  alternatives: topicPage.core.map((repo) => ({ ...repo, owner: "koajs" })),
+  index: { indexable: true, alternatives: 20, weaknesses: [] },
+} as unknown as RepoPage;
+
+const source = (reads: { count: number }, fail = false, imported = true): Source => ({
   status: async () => {
     reads.count++;
     if (fail) throw new Error("refused");
@@ -55,11 +65,16 @@ const source = (reads: { count: number }, fail = false, imported = true): CardSo
     return topicPage;
   },
   cachedTopicResults: async () => [],
+  repoPage: async (owner, name) => {
+    reads.count++;
+    if (owner !== "expressjs" || name !== "express") throw new Error("REPO_NOT_FOUND");
+    return repoPage;
+  },
 });
 
 const reported: Array<unknown> = [];
 
-const get = (path: string, card: CardSource & TopicCardSource, init?: RequestInit) =>
+const get = (path: string, card: Source, init?: RequestInit) =>
   serveCard(new Request(`${origin}${path}`, init), {
     cache: workerCache(),
     waitUntil: (promise) => void pending.push(promise),
@@ -89,6 +104,26 @@ describe("GET /og/topics/<topic>.png", () => {
     await settled();
     expect((await get("/og/topics/Next.png", source(reads))).status).toBe(404);
     expect(reported.splice(0).map((error) => (error as Error).message)).toEqual(["TOPIC_NOT_FOUND"]);
+  });
+});
+
+describe("GET /og/repos/<owner>/<name>.png", () => {
+  it("draws a repo page's card, keeps it 10 minutes, and sends a repo without a page to the site's card", async () => {
+    const reads = { count: 0 };
+    const card = await get("/og/repos/expressjs/express.png", source(reads));
+    expect([card.status, card.headers.get("content-type"), card.headers.get("cache-control")]).toEqual([
+      200,
+      "image/png",
+      "public, max-age=600",
+    ]);
+    expect(sizeOf(new Uint8Array(await card.arrayBuffer()))).toEqual({ width: 1200, height: 630 });
+    const missing = await get("/og/repos/expressjs/nope.png", source(reads));
+    expect([missing.status, missing.headers.get("location")]).toEqual([302, `${origin}/og.png`]);
+    const reserved = await get("/og/repos/topics/react.png", source(reads));
+    expect(reserved.status).toBe(302);
+    await settled();
+    expect(reads.count).toBe(2);
+    expect(reported.splice(0).map((error) => (error as Error).message)).toEqual(["REPO_NOT_FOUND", "REPO_NOT_FOUND"]);
   });
 });
 

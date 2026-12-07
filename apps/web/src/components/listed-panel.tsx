@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useRepoParam } from "../lib/panel-history.ts";
 import { plainDetail } from "../lib/plain-detail.ts";
 import type { ListedRepo, OpenListed } from "./repo-list.tsx";
+import { repoPageLink } from "./repo-page-link.tsx";
 import { TopicChips } from "./topic-chips.tsx";
 
 // Opens the repo panel from a list's row through ?repo=, and remembers the row, so closing the panel focuses it again.
@@ -43,6 +44,7 @@ export function ListedPanel({
       }}
       returnFocus={opener}
       topics={<TopicChips topics={opened?.topics ?? []} />}
+      page={repoPageLink(opened)}
     />
   );
 }

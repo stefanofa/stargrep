@@ -63,6 +63,7 @@ import { FilterChips } from "./filter-chips.tsx";
 import { FollowButton, FollowedStarredBy } from "./follows.tsx";
 import { LibraryPlaceholder, LibraryView } from "./library-view.tsx";
 import { type PersonStars, PersonTile } from "./person-tile.tsx";
+import { repoPageLink } from "./repo-page-link.tsx";
 import { SameQuestion } from "./same-question.tsx";
 import { personShared, ShareButton } from "./share-button.tsx";
 import { TopicChips } from "./topic-chips.tsx";
@@ -502,6 +503,7 @@ export function Stars({ data, onPose }: { data: PageData; onPose: (pose: PipPose
         }
         similar={<SimilarRepos rows={similarRows(similar, links, whose)} onOpen={openSimilar} />}
         topics={<TopicChips topics={(opened ?? stray)?.topics ?? []} />}
+        page={repoPageLink(opened ?? stray)}
       />
       {audience.by === "owner" && <AccountRow picks={data.picks} />}
     </>

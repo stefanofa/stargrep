@@ -1,5 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog";
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { useRender } from "@base-ui/react/use-render";
+import { type ReactElement, type ReactNode, useLayoutEffect, useRef } from "react";
 import { formatStars } from "../lib/format-stars.ts";
 import { Avatar, type Person } from "./avatar.tsx";
 import { Button } from "./button.tsx";
@@ -28,6 +29,11 @@ const fact = "flex min-w-0 basis-0 flex-col gap-1.5";
 const factLabel = "font-sans text-label leading-3 font-semibold tracking-caps text-muted-foreground uppercase";
 const factValue = "font-sans text-base leading-gap font-medium";
 
+// A link to the repo's own page, drawn from the router link the panel was given.
+function PageLink({ render, className, children }: { render: ReactElement; className: string; children: ReactNode }) {
+  return useRender({ defaultTagName: "a", render, props: { className, children } });
+}
+
 export function RepoPanel({
   repo,
   open,
@@ -36,6 +42,7 @@ export function RepoPanel({
   starredBy,
   similar,
   topics,
+  page,
 }: {
   repo: RepoDetail | undefined;
   open: boolean;
@@ -47,6 +54,8 @@ export function RepoPanel({
   similar?: ReactNode;
   // The repo's GitHub topics, under its summary.
   topics?: ReactNode;
+  // A link with no children to the repo's own page, which its name and the panel's primary button open.
+  page?: ReactElement | undefined;
 }) {
   // A repo opened from inside the panel replaces the one it showed, so the panel starts again from its top, and focus
   // leaves the link that opened it, which is gone.
@@ -76,7 +85,13 @@ export function RepoPanel({
                   <RepoIcon visual={repo.visual} size="panel" />
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <Dialog.Title className="font-display text-3xl leading-[40px] font-semibold tracking-snug break-words">
-                      {repo.name}
+                      {page === undefined ? (
+                        repo.name
+                      ) : (
+                        <PageLink render={page} className="rounded-sm underline-offset-4 hover:text-accent-strong">
+                          {repo.name}
+                        </PageLink>
+                      )}
                     </Dialog.Title>
                     <p className="font-sans text-base leading-gap font-medium text-muted-foreground">
                       {[repo.owner, repo.language].filter(Boolean).join(" · ")}
@@ -168,15 +183,22 @@ export function RepoPanel({
                 </section>
               )}
 
-              <a
-                href={repo.githubUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={buttonVariants({ size: "lg", className: "mt-auto" })}
-              >
-                open on GitHub
-                <ExternalIcon />
-              </a>
+              <div className="mt-auto flex flex-col gap-3">
+                <a
+                  href={repo.githubUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={buttonVariants({ variant: page === undefined ? "primary" : "secondary", size: "lg" })}
+                >
+                  open on GitHub
+                  <ExternalIcon />
+                </a>
+                {page !== undefined && (
+                  <PageLink render={page} className={buttonVariants({ size: "lg" })}>
+                    alternatives and more →
+                  </PageLink>
+                )}
+              </div>
 
               {similar}
             </>
