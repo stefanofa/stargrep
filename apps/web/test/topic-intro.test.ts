@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { RepoId } from "@stargrep/github/schemas";
+import { bestOf } from "../src/lib/best-of.ts";
 import type { Topic, TopicRepo } from "../src/lib/rpc.ts";
 import { topicHead, topicMix } from "../src/lib/topic-intro.ts";
 
@@ -68,5 +69,18 @@ describe("topicHead", () => {
     expect(topicHead(topic(core.slice(0, 1), "Short words."), "stargrep").description.startsWith("Short words.")).toBe(
       true,
     );
+  });
+
+  test("leads with the search a best-of topic's page answers", () => {
+    for (const name of bestOf.keys()) {
+      const core = Array.from({ length: 12 }, (_, index) => repo(index, "cli", "Go"));
+      const page = { ...topic(core, "What the topic is, in GitHub's words."), topic: name };
+      const { title, description } = topicHead(page, "stargrep");
+      const best = bestOf.get(name);
+      expect(title.length).toBeLessThanOrEqual(60);
+      expect(title).toStartWith(`${best?.heading}, ranked by developers' stars`);
+      expect(description.length).toBeLessThanOrEqual(160);
+      expect(description).toStartWith(`${best?.repos} ranked by how many developers star them, led by`);
+    }
   });
 });

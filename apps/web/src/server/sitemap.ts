@@ -1,8 +1,10 @@
+import { bestOf } from "../lib/best-of.ts";
 import type { Client } from "../lib/rpc.ts";
 import { indexable } from "./robots.ts";
 
 // A topic gets a place in the sitemap once this many of its repos rank, and only the topics the most synced developers
-// are into, so search engines see the topics worth landing on. Raise the count as Search Console shows them indexed.
+// are into, so search engines see the topics worth landing on, plus every one of those whose page answers a common
+// search. Raise the count as Search Console shows them indexed.
 export const sitemapRanked = 100;
 export const sitemapTopics = 300;
 
@@ -26,7 +28,7 @@ const topicEntries = async (client: Client) => {
   }
   return topics
     .sort((a, b) => b.devs - a.devs)
-    .slice(0, sitemapTopics)
+    .filter(({ topic }, place) => place < sitemapTopics || bestOf.has(topic))
     .map(({ topic }): Entry => ({ path: `/topics/${encodeURIComponent(topic)}` }));
 };
 

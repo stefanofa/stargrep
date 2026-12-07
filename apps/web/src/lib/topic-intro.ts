@@ -1,3 +1,5 @@
+import { bestOf } from "./best-of.ts";
+import { and, descriptionLimit, fits, type PageHead, titleLimit } from "./head-text.ts";
 import type { Topic, TopicRepo } from "./rpc.ts";
 import { formatCount } from "./whose.ts";
 
@@ -22,9 +24,6 @@ const kindNames: Readonly<Record<string, string>> = {
   database: "databases",
   "system-software": "system software",
 };
-
-const and = (words: ReadonlyArray<string>) =>
-  words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 
 // The fewest values, at most `most`, that more than half of the repos with a value share, or none when no such few
 // do. A sentence says "mainly" only of these.
@@ -61,33 +60,27 @@ export const topicMix = (topic: Topic): string | null => {
   return null;
 };
 
-export interface TopicHead {
-  readonly title: string;
-  readonly description: string;
-}
+// The page's heading: the topic, or the search its page answers.
+export const topicHeading = ({ topic }: Topic): string => bestOf.get(topic)?.heading ?? topic;
 
-// The longest title and description that search results show whole, about 60 and 160 characters.
-const titleLimit = 60;
-const descriptionLimit = 160;
-
-const fits = (limit: number, options: ReadonlyArray<string>) =>
-  options.find((option) => option.length <= limit) ?? options.at(-1) ?? "";
-
-// A topic page's title and description for search results: what the page ranks and by whom, GitHub's own words for
-// the topic when it has them, and the repos that lead it.
-export const topicHead = (topic: Topic, site: string): TopicHead => {
+// A topic page's title and description for search results: what the page ranks and by whom, in the words people search
+// for when the topic has them, GitHub's own words for the topic when it has them, and the repos that lead it.
+export const topicHead = (topic: Topic, site: string): PageHead => {
   const name = topic.topic;
+  const best = bestOf.get(name);
+  const subject = best?.heading ?? `${name} GitHub repos`;
   const title = fits(titleLimit, [
-    `${name} GitHub repos, ranked by developers' stars · ${site}`,
-    `${name} GitHub repos, ranked by developers' stars`,
-    `${name} GitHub repos · ${site}`,
-    `${name} GitHub repos`,
+    `${subject}, ranked by developers' stars · ${site}`,
+    `${subject}, ranked by developers' stars`,
+    `${subject} · ${site}`,
+    subject,
   ]);
   const leaders = rankedOf(topic).map(({ owner, name: repo }) => `${owner}/${repo}`);
   const ranking = (count: number) =>
-    `${name} repos ranked by how many developers star them, led by ${and(leaders.slice(0, count))}.`;
+    `${best?.repos ?? `${name} repos`} ranked by how many developers star them, led by ${and(leaders.slice(0, count))}.`;
   const search = `Search all ${formatCount(topic.repos)} in plain words.`;
-  const about = topic.about === null ? [] : [topic.about];
+  // Someone searching for the best of a topic knows what it is, so its description leads with the list.
+  const about = topic.about === null || best !== undefined ? [] : [topic.about];
   const description = fits(
     descriptionLimit,
     [
