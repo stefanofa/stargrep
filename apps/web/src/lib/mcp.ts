@@ -20,5 +20,10 @@ export const mcpTools = [
   { name: "topic", does: "reads a topic's page: its repos developers star most, related topics, and who stars them" },
   { name: "topicPages", does: "says which of some GitHub topics have a page" },
   { name: "trending", does: "lists the repos developers starred most this week or this month" },
+  {
+    name: "repoPage",
+    does: "reads a repo's page by owner and name: what it is for, who stars it, and its alternatives with reasons",
+  },
+  { name: "repoPages", does: "lists the repo pages worth indexing, the most starred by developers first" },
   { name: "config", does: "names the demo account and its example queries" },
 ] as const;

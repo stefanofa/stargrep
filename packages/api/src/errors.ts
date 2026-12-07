@@ -18,7 +18,7 @@ const wire = {
   UNAUTHORIZED: { status: 401, message: "Sign in with GitHub to see your stars." },
   LOGIN_NOT_FOUND: { status: 404, message: "GitHub has no user or org with this login." },
   ACCOUNT_NOT_SYNCED: { status: 404, message: "Stargrep has not synced this login's stars yet. Trigger a sync first." },
-  REPO_NOT_FOUND: { status: 404, message: "Stargrep has no repo with this ID." },
+  REPO_NOT_FOUND: { status: 404, message: "Stargrep has no such repo." },
   TOPIC_NOT_FOUND: {
     status: 404,
     message: "Stargrep has no page for this topic. A topic gets one once enough developers star its repos.",

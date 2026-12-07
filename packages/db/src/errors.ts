@@ -144,6 +144,18 @@ export const Operation = Schema.Literals([
   "topics.resolve",
   "trending.refresh",
   "trending.page",
+  "alternatives.pool",
+  "alternatives.prune",
+  "alternatives.due",
+  "alternatives.near",
+  "alternatives.names",
+  "alternatives.write",
+  "repoPages.resolve",
+  "repoPages.page",
+  "repoPages.alternatives",
+  "repoPages.stargazers",
+  "repoPages.people",
+  "repoPages.list",
 ]);
 export type Operation = typeof Operation.Type;
 
@@ -180,6 +192,19 @@ export class RepoNotFound extends Schema.TaggedError<RepoNotFound, { readonly br
 ) {
   override get message(): string {
     return `Repo ${this.repoId} does not exist`;
+  }
+}
+
+// No repo holds the name, or held it before a rename.
+export class RepoNameNotFound extends Schema.TaggedError<RepoNameNotFound, { readonly brand: unique symbol }>()(
+  "RepoNameNotFound",
+  {
+    owner: Schema.String.check(Schema.isMaxLength(39)),
+    repo: Schema.String.check(Schema.isMaxLength(100)),
+  },
+) {
+  override get message(): string {
+    return `No repo is named ${this.owner}/${this.repo}`;
   }
 }
 

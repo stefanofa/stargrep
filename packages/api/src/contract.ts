@@ -723,6 +723,129 @@ export const TopicPages = Schema.Struct({
   ).annotate({ description: "One entry for each topic asked for that has a page. Topics without one are left out." }),
 });
 
+// A GitHub repo name: letters, digits, ".", "-", and "_".
+export const RepoNameText = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9._-]{1,100}$/)).annotate({
+  description: "A GitHub repo's name, such as 'express', in any case.",
+});
+
+export const RepoPageInput = Schema.Struct({
+  owner: GitHubLogin.annotate({ description: "The user or org that owns the repo, such as 'expressjs', in any case." }),
+  name: RepoNameText,
+});
+
+const Closeness = Schema.Literals(["close", "near", "related"]).annotate({
+  description:
+    "How close the two repos' summaries are by meaning: close, near, or related, the farthest an alternative may be.",
+});
+
+const RepoPageAlternative = Schema.Struct({
+  ...repoFields,
+  devs: Schema.Int.annotate({ description: "How many of the developers Stargrep synced star the repo." }),
+  stars: Schema.NullOr(Schema.Int).annotate({ description: "GitHub's star count, or null before Stargrep read it." }),
+  reasons: Schema.Struct({
+    kind: Schema.NullOr(Schema.String).annotate({
+      description: "The kind both repos are, such as framework, or null when they are only of related kinds.",
+    }),
+    topics: Schema.Array(Schema.String).annotate({ description: "GitHub topics both repos carry, at most 5." }),
+    sharedDevs: Schema.Int.annotate({ description: "How many of the developers Stargrep synced star both." }),
+    closeness: Closeness,
+    claims: Schema.Boolean.annotate({ description: "Whether this repo says it is an alternative to the other." }),
+  }),
+  mutual: Schema.Boolean.annotate({
+    description: "Whether each repo ranks the other among its 10 closest alternatives, so the two compare.",
+  }),
+});
+
+const RepoPageWeakness = Schema.Literals(["gone", "archived", "kind", "summary", "developers", "alternatives"]);
+
+export const RepoPage = Schema.Struct({
+  repo: RepoDetail,
+  renamed: Schema.Boolean.annotate({
+    description:
+      "Whether the address asked for is a name the repo held before. repo.owner and repo.name hold its current name.",
+  }),
+  state: Schema.Literals(["live", "archived", "gone"]).annotate({
+    description: "gone when GitHub no longer serves the repo, archived when its owner archived it.",
+  }),
+  devs: Schema.Int.annotate({ description: "How many of the developers Stargrep synced star the repo now." }),
+  stars: Schema.NullOr(Schema.Int).annotate({ description: "GitHub's star count, or null before Stargrep read it." }),
+  uses: Schema.Array(Facet).annotate({
+    description: "The subjects the repo is for, about, or known for, as its README says, held by more than one repo.",
+  }),
+  stargazers: Schema.Struct({
+    people: Schema.Array(
+      Schema.Struct({
+        login: Schema.String,
+        avatarUrl: Schema.NullOr(Schema.String),
+        listed: Schema.Boolean.annotate({ description: "Whether the account is on the people list." }),
+      }),
+    ).annotate({ description: "Up to 8 of them, people on the people list first, then the most followed." }),
+    total: Schema.Int.annotate({ description: "How many of the developers Stargrep synced star the repo." }),
+  }),
+  alternatives: Schema.Array(RepoPageAlternative).annotate({
+    description:
+      "Up to 20 repos of the same kind that do what this one does, best first, by closeness of meaning and how many synced developers star them. Lists, courses, templates, repos from the same owner, ones named after this repo, and ones built for it or it is built on are left out. Ranked again about weekly.",
+  }),
+  comparedWith: Schema.Array(RepoPageAlternative).annotate({
+    description: "Up to 3 of the alternatives that rank this repo back, so a comparison of the two reads both ways.",
+  }),
+  topics: Schema.Array(
+    Schema.Struct({
+      topic: Schema.String,
+      page: Schema.NullOr(Schema.String).annotate({ description: "The topic whose page it leads to, or null." }),
+    }),
+  ).annotate({ description: "The repo's GitHub topics, in its own order." }),
+  people: Schema.Array(
+    Schema.Struct({
+      login: Schema.String,
+      avatarUrl: Schema.NullOr(Schema.String),
+      repos: Schema.Int.annotate({ description: "How many of the repo and its alternatives the person stars." }),
+    }),
+  ).annotate({
+    description:
+      "People on the people list who star at least 3 of the repo and its alternatives, for how many they star.",
+  }),
+  index: Schema.Struct({
+    indexable: Schema.Boolean.annotate({ description: "Whether search engines should index the page." }),
+    alternatives: Schema.Int.annotate({
+      description: "How many alternatives passed every filter when the list was last ranked, more than it shows.",
+    }),
+    weaknesses: Schema.Array(RepoPageWeakness).annotate({
+      description:
+        "What keeps the page out of the index: gone, archived, a list-like or unknown kind, no summary, too few synced developers, or too few alternatives.",
+    }),
+  }),
+  refreshedAt: Schema.NullOr(Timestamp).annotate({
+    description: "When the alternatives were last ranked, or null when the repo gets no list.",
+  }),
+});
+
+export const maxRepoPagesPage = 200;
+
+export const RepoPagesInput = Schema.Struct({
+  limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxRepoPagesPage }))
+    .annotate({ description: `How many pages to return, at most. ${maxRepoPagesPage} when left out.` })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(maxRepoPagesPage))),
+  offset: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100_000 }))
+    .annotate({ description: "How many pages to skip, from nextOffset. 0 when left out." })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+});
+
+export const RepoPages = Schema.Struct({
+  pages: Schema.Array(
+    Schema.Struct({
+      owner: Schema.String,
+      name: Schema.String,
+      devs: Schema.Int.annotate({ description: "How many of the developers Stargrep synced star the repo." }),
+      modified: Timestamp.annotate({ description: "When the page's alternatives were last ranked." }),
+    }),
+  ).annotate({ description: "The most starred by synced developers first." }),
+  total: Schema.Int.annotate({ description: "How many repo pages search engines should index." }),
+  nextOffset: Schema.NullOr(Schema.Int).annotate({
+    description: "Pass as offset to read the next page, or null when this page is the last.",
+  }),
+}).annotate({ description: "The repo pages search engines should index, as of their last ranking." });
+
 // How many accounts one person may follow. core's followCap holds the same number.
 export const maxFollows = 1000;
 
@@ -1180,6 +1303,32 @@ export const contract = {
     .meta(mcp.tool({ annotations: { readOnlyHint: true } }))
     .input(TopicPagesInput)
     .output(TopicPages),
+  repoPage: withServices
+    .errors(Struct.pick(errors, ["REPO_NOT_FOUND", "TOO_MANY_REQUESTS"]))
+    .route({
+      method: "GET",
+      path: "/repo-pages/{owner}/{name}",
+      operationId: "repoPage",
+      summary: "Read a repo's page",
+      description:
+        "Returns a repo by owner and name, in any case or under a name it held before: its summary, what it is for, the synced developers who star it, its alternatives with the reasons for each, the ones it compares with, its topics, and whether search engines should index its page.",
+    })
+    .meta(mcp.tool({ annotations: { readOnlyHint: true } }))
+    .input(RepoPageInput)
+    .output(RepoPage),
+  repoPages: withServices
+    .errors(Struct.pick(errors, ["TOO_MANY_REQUESTS"]))
+    .route({
+      method: "GET",
+      path: "/repo-pages",
+      operationId: "repoPages",
+      summary: "List the repo pages to index",
+      description:
+        "Lists the repos whose page search engines should index, the ones the most synced developers star first, a page at a time.",
+    })
+    .meta(mcp.tool({ annotations: { readOnlyHint: true } }))
+    .input(RepoPagesInput)
+    .output(RepoPages),
   config: procedure
     .route({
       method: "GET",

@@ -175,6 +175,14 @@ const defaults = {
     refresh: unexpected("trending.refresh"),
     page: unexpected("trending.page"),
   },
+  alternatives: {
+    refresh: unexpected("alternatives.refresh"),
+  },
+  repoPages: {
+    resolve: unexpected("repoPages.resolve"),
+    page: unexpected("repoPages.page"),
+    list: unexpected("repoPages.list"),
+  },
 } satisfies Db.Db["Service"];
 
 export const makeDb = (overrides: Overrides = {}): Db.Db["Service"] =>
@@ -196,6 +204,8 @@ export const makeDb = (overrides: Overrides = {}): Db.Db["Service"] =>
     follows: { ...defaults.follows, ...overrides.follows },
     topics: { ...defaults.topics, ...overrides.topics },
     trending: { ...defaults.trending, ...overrides.trending },
+    alternatives: { ...defaults.alternatives, ...overrides.alternatives },
+    repoPages: { ...defaults.repoPages, ...overrides.repoPages },
   });
 
 // The reservation rule of the rate_lines upsert, kept in a map, for a fake database behind procedures that meter.

@@ -7,10 +7,11 @@ import { RateLine } from "@stargrep/core/limits";
 import { MetricRegistry, QueryPlan, type QueryPlanner, Search } from "@stargrep/core/search";
 import { OwnerAccount, SyncRequests, Taste } from "@stargrep/core/stars";
 import * as Db from "@stargrep/db";
-import type { DbQueryFailed, DbRowInvalid, RepoNotFound } from "@stargrep/db/errors";
+import { type DbQueryFailed, type DbRowInvalid, RepoNameNotFound, type RepoNotFound } from "@stargrep/db/errors";
 import { loginKey } from "@stargrep/github/login";
 import type { GitHubAccountId, Login } from "@stargrep/github/schemas";
 import { everything, normalize, SelectionKey } from "@stargrep/knowledge/atom";
+import { roles } from "@stargrep/knowledge/registry";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -49,6 +50,10 @@ import {
   PublicStars,
   type RepoDetail,
   RepoId,
+  RepoPage,
+  type RepoPageInput,
+  RepoPages,
+  type RepoPagesInput,
   requiresSession,
   SearchInput,
   SearchOutput,
@@ -105,6 +110,7 @@ type ApiFailure =
   | Search.SearchError
   | SyncRequests.SyncRequestError
   | RepoNotFound
+  | RepoNameNotFound
   | DbQueryFailed
   | DbRowInvalid
   | RateLimited
@@ -117,6 +123,7 @@ const wireCodes = {
   AccountNotSynced: "ACCOUNT_NOT_SYNCED",
   LoginNotFound: "LOGIN_NOT_FOUND",
   RepoNotFound: "REPO_NOT_FOUND",
+  RepoNameNotFound: "REPO_NOT_FOUND",
   TopicNotFound: "TOPIC_NOT_FOUND",
   SearchScopeUnavailable: "SCOPE_UNAVAILABLE",
   FacetUnavailable: "BAD_REQUEST",
@@ -636,6 +643,96 @@ const trending = Effect.fnUntraced(function* (input: typeof TrendingInput.Type) 
   });
 });
 
+const repoPageAnswers: AnswerPolicy<typeof RepoPage.Encoded> = {
+  procedure: "repoPage",
+  json: Schema.fromJsonString(Schema.toEncoded(RepoPage)),
+  ...topicWindows,
+  keep: () => true,
+  refused: refusesRequest,
+};
+
+const repoPagesAnswers: AnswerPolicy<typeof RepoPages.Encoded> = {
+  procedure: "repoPages",
+  json: Schema.fromJsonString(Schema.toEncoded(RepoPages)),
+  ...topicWindows,
+  keep: () => true,
+  refused: refusesRequest,
+};
+
+// The subject atoms that say what a repo is used for, held by more than one repo, so a page shows no term only its own
+// README uses.
+const useKeys = (["for", "about", "trait"] as const).map((role) => `${roles[role].wire}:subject:`);
+const maxUses = 12;
+const maxComparedWith = 3;
+
+const repoState = (page: Db.RepoPage): (typeof RepoPage.Type)["state"] =>
+  page.gone ? "gone" : page.repo.archived ? "archived" : "live";
+
+// A repo found under a former name or in another case answers with its current name, and says so when it was renamed.
+const repoPage = Effect.fnUntraced(function* (input: typeof RepoPageInput.Type) {
+  const db = yield* Db.Db;
+  const address = yield* db.repoPages.resolve(input.owner, input.name);
+  if (Option.isNone(address)) return yield* new RepoNameNotFound({ owner: input.owner, repo: input.name });
+  const found = yield* db.repoPages.page(address.value.id);
+  if (Option.isNone(found)) return yield* new RepoNameNotFound({ owner: input.owner, repo: input.name });
+  const page = found.value;
+  const [held, pages, icons] = yield* Effect.all([
+    heldFacets([page.repo.id]),
+    db.topics.pages(page.repo.topics),
+    IconHost,
+  ]);
+  const pageOf = new Map(pages.map(({ topic, page }) => [topic, page] as const));
+  const alternatives = page.alternatives.map((listed) => ({
+    ...repoBase(listed.repo, icons),
+    devs: listed.devs,
+    stars: listed.stars,
+    reasons: {
+      kind: listed.sharedKind,
+      topics: listed.sharedTopics,
+      sharedDevs: listed.sharedDevs,
+      closeness: Db.closeness(listed.distance),
+      claims: listed.claims,
+    },
+    mutual: listed.mutual,
+  }));
+  const facets = held.get(page.repo.id) ?? [];
+  return {
+    repo: {
+      ...repoFields(page.repo, icons, held),
+      keywords: page.repo.keywords,
+      homepage: page.repo.homepage,
+      createdAt: iso(page.repo.createdAt),
+    },
+    renamed: address.value.renamed,
+    state: repoState(page),
+    devs: page.devs,
+    stars: page.stars,
+    uses: facets.filter(({ atom, listed }) => listed && useKeys.some((key) => atom.startsWith(key))).slice(0, maxUses),
+    stargazers: { people: page.stargazers, total: page.devs },
+    alternatives,
+    comparedWith: alternatives.filter(({ mutual }) => mutual).slice(0, maxComparedWith),
+    topics: page.repo.topics.map((topic) => ({ topic, page: pageOf.get(topic) ?? null })),
+    people: page.people,
+    index: Db.verdict(page),
+    refreshedAt: Option.match(page.list, { onNone: () => null, onSome: ({ refreshedAt }) => iso(refreshedAt) }),
+  };
+});
+
+const repoPages = Effect.fnUntraced(function* (input: typeof RepoPagesInput.Type) {
+  const found = yield* (yield* Db.Db).repoPages.list({ offset: input.offset, limit: input.limit });
+  const next = input.offset + found.pages.length;
+  return {
+    pages: found.pages.map(({ owner, name, devs, refreshedAt }) => ({
+      owner,
+      name,
+      devs,
+      modified: DateTime.formatIso(refreshedAt),
+    })),
+    total: found.total,
+    nextOffset: found.pages.length > 0 && next < found.total ? next : null,
+  };
+});
+
 // Follows are the signed-in account's own, so every read below names it as the follower and no input names another.
 // Each follow or unfollow takes a turn in the account's line.
 const followTurn = Effect.fnUntraced(function* (account: Db.Account) {
@@ -838,6 +935,14 @@ const topicCache = answerCache(topicAnswers, (input: typeof TopicInput.Type, _co
 
 const trendingCache = answerCache(trendingAnswers, (input: typeof TrendingInput.Type, _context: ApiContext) =>
   Option.some(`trending/${input.period}`),
+);
+
+const repoPageCache = answerCache(repoPageAnswers, (input: typeof RepoPageInput.Type, _context: ApiContext) =>
+  Option.some(`repo-page/${loginKey(input.owner)}/${input.name.toLowerCase()}`),
+);
+
+const repoPagesCache = answerCache(repoPagesAnswers, (input: typeof RepoPagesInput.Type, _context: ApiContext) =>
+  Option.some(`repo-pages/${input.limit}/${input.offset}`),
 );
 
 const similarResponse = middlewareGen<AnswerContext>(function* ({ context, next }) {
@@ -1117,6 +1222,24 @@ export const router = implementer.router({
   }): ApiResult<"topicPages", typeof TopicPages.Type> {
     return { pages: yield* (yield* Db.Db).topics.pages(input.topics) };
   }),
+
+  repoPage: os.repoPage
+    .use(similarResponse)
+    .use(repoPageCache)
+    .use(Services.services)
+    .use(admission("search"))
+    .effect(function* ({ input }): ApiResult<"repoPage", typeof RepoPage.Type> {
+      return yield* repoPage(input);
+    }),
+
+  repoPages: os.repoPages
+    .use(similarResponse)
+    .use(repoPagesCache)
+    .use(Services.services)
+    .use(admission("search"))
+    .effect(function* ({ input }): ApiResult<"repoPages", typeof RepoPages.Type> {
+      return yield* repoPages(input);
+    }),
 
   config: os.config.handler(({ context }) => {
     context.resHeaders?.set("cache-control", "public, max-age=300");

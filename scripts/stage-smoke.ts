@@ -147,6 +147,7 @@ const Spec = Schema.Struct({ paths: Schema.Record(Schema.String, Schema.Unknown)
 const SyncState = Schema.Struct({ state: Schema.String });
 const PeopleList = Schema.Struct({ total: Schema.Int, people: Schema.Array(Schema.Unknown) });
 const TopicList = Schema.Struct({ total: Schema.Int, topics: Schema.Array(Schema.Unknown) });
+const RepoPageList = Schema.Struct({ total: Schema.Int, pages: Schema.Array(Schema.Unknown) });
 const WireError = Schema.Struct({
   code: Schema.String,
   data: Schema.optional(Schema.Struct({ traceId: Schema.optional(Schema.String) })),
@@ -176,13 +177,17 @@ const web = Effect.gen(function* () {
   const topicsBody = yield* decode(TopicList, topics.body);
   const noTopic = yield* get(`/api/topics/${stranger}`);
   const noTopicBody = yield* decode(WireError, noTopic.body);
+  const repoPages = yield* get("/api/repo-pages?limit=1");
+  const repoPagesBody = yield* decode(RepoPageList, repoPages.body);
+  const noRepoPage = yield* get(`/api/repo-pages/${stranger}/${stranger}`);
+  const noRepoPageBody = yield* decode(WireError, noRepoPage.body);
   const tools = yield* post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
   const toolList = tools.body;
   return [
     check(
       "the OpenAPI document lists every route",
       paths.join(" ") ===
-        "/config /facets /people /people/{login}/similar /repos/{id} /repos/{id}/similar /search /stars/{login} /stars/{login}/languages /stars/{login}/taste /sync/{login} /topics /topics/pages /topics/{topic} /trending",
+        "/config /facets /people /people/{login}/similar /repo-pages /repo-pages/{owner}/{name} /repos/{id} /repos/{id}/similar /search /stars/{login} /stars/{login}/languages /stars/{login}/taste /sync/{login} /topics /topics/pages /topics/{topic} /trending",
       {
         status: spec.status,
         paths,
@@ -215,8 +220,17 @@ const web = Effect.gen(function* () {
       noTopic.status === 404 && noTopicBody.code === "TOPIC_NOT_FOUND",
       { status: noTopic.status, code: noTopicBody.code },
     ),
+    check("the repo page list reads through Postgres", repoPages.status === 200 && repoPagesBody.pages.length <= 1, {
+      status: repoPages.status,
+      total: repoPagesBody.total,
+    }),
     check(
-      "MCP lists the fifteen tools",
+      "a repo Stargrep doesn't have answers REPO_NOT_FOUND",
+      noRepoPage.status === 404 && noRepoPageBody.code === "REPO_NOT_FOUND",
+      { status: noRepoPage.status, code: noRepoPageBody.code },
+    ),
+    check(
+      "MCP lists the eighteen tools",
       [
         "search",
         "triggerSync",
@@ -234,6 +248,8 @@ const web = Effect.gen(function* () {
         "topic",
         "topicPages",
         "trending",
+        "repoPage",
+        "repoPages",
       ].every((name) => toolList.includes(`"name":"${name}"`)),
       { status: tools.status },
     ),

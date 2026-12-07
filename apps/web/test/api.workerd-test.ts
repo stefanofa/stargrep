@@ -178,7 +178,7 @@ describe("when the services cannot start", () => {
     const down = await send("/api/search", post({ scope: { kind: "stars", login: "ada" }, q: "dashboards" }));
     expect([down.status, down.body.code]).toEqual([503, "SERVICE_UNAVAILABLE"]);
     expect(down.body.data.traceId).toEqual(traceId);
-    expect((await send("/mcp", mcpCall("tools/list", {}))).body.result.tools).toHaveLength(16);
+    expect((await send("/mcp", mcpCall("tools/list", {}))).body.result.tools).toHaveLength(18);
   });
 });
 
@@ -269,7 +269,7 @@ describe("when the database is unreachable", () => {
       data: { traceId },
     });
 
-    expect((await send("/mcp", mcpCall("tools/list", {}))).body.result.tools).toHaveLength(16);
+    expect((await send("/mcp", mcpCall("tools/list", {}))).body.result.tools).toHaveLength(18);
     expect(JSON.stringify([viaRest, viaRpc, viaMcp])).not.toContain("postgres://");
   });
 });
@@ -296,6 +296,8 @@ describe("mcp", () => {
       "listTopics",
       "lookupFacets",
       "people",
+      "repoPage",
+      "repoPages",
       "search",
       "similarPeople",
       "similarRepos",
@@ -496,6 +498,8 @@ describe("getRepo and the spec", () => {
       "/facets",
       "/people",
       "/people/{login}/similar",
+      "/repo-pages",
+      "/repo-pages/{owner}/{name}",
       "/repos/{id}",
       "/repos/{id}/similar",
       "/search",
