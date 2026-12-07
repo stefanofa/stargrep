@@ -2,13 +2,14 @@ import { expect, test } from "bun:test";
 import type { Client } from "../src/lib/rpc.ts";
 import { robots, sitemap } from "../src/server/sitemap.ts";
 
-// 302 topics rank enough repos: the 300 that the most developers are into make the sitemap, which effect, with too few
-// ranked repos, never does.
+// 303 topics rank enough repos: the 300 that the most developers are into make the sitemap, and so does
+// terminal-emulator, whose page answers a common search. effect, with too few ranked repos, never does.
 const listed = [
   { topic: "react", repos: 6900, ranked: 6815, devs: 4475 },
   { topic: "nextjs", repos: 8145, ranked: 1057, devs: 2900 },
   { topic: "c++", repos: 300, ranked: 120, devs: 3100 },
   ...Array.from({ length: 299 }, (_, index) => ({ topic: `t${index}`, repos: 200, ranked: 150, devs: 1000 - index })),
+  { topic: "terminal-emulator", repos: 272, ranked: 121, devs: 503 },
   { topic: "effect", repos: 169, ranked: 50, devs: 9000 },
 ];
 
@@ -36,17 +37,19 @@ test("lists the site's pages, the topics the most developers are into, and the p
   const urls = [...xml.matchAll(/<url><loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?<\/url>/g)].map(
     ([, loc, lastmod]) => (lastmod === undefined ? loc : [loc, lastmod]),
   );
-  expect(urls.length).toBe(4 + 300 + 3);
-  expect([...urls.slice(0, 7), ...urls.slice(-5)]).toEqual([
+  expect(urls.length).toBe(5 + 301 + 3);
+  expect([...urls.slice(0, 8), ...urls.slice(-6)]).toEqual([
     "https://stargrep.com/",
     "https://stargrep.com/people",
     "https://stargrep.com/topics",
+    "https://stargrep.com/trending",
     "https://stargrep.com/developers",
     "https://stargrep.com/topics/react",
     "https://stargrep.com/topics/c%2B%2B",
     "https://stargrep.com/topics/nextjs",
     "https://stargrep.com/topics/t295",
     "https://stargrep.com/topics/t296",
+    "https://stargrep.com/topics/terminal-emulator",
     ["https://stargrep.com/@karpathy", "2026-12-01T10:00:00.000Z"],
     ["https://stargrep.com/@api", "2026-11-30T08:00:00.000Z"],
     ["https://stargrep.com/@gaearon", "2026-11-02T12:00:00.000Z"],
@@ -78,6 +81,8 @@ test("points search engines at the sitemap on prod and keeps them off every othe
     ["/@karpathy/taste?months=all", false],
     ["/people?topic=rust", false],
     ["/topics/react?repo=a%2Fb", false],
+    ["/trending", true],
+    ["/trending?period=month", false],
   ] as const)
     expect([path, crawled(path)]).toEqual([path, allowed]);
   expect(robots("https://pr-175.preview.stargrep.com/robots.txt")).toBe("User-agent: *\nDisallow: /\n");

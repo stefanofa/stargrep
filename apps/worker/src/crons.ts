@@ -16,6 +16,7 @@ import * as Prune from "./jobs/prune.ts";
 import * as StarCheck from "./jobs/star-check.ts";
 import * as Sweeps from "./jobs/sweeps.ts";
 import * as Topics from "./jobs/topics.ts";
+import * as Trending from "./jobs/trending.ts";
 
 // The enrichment sweep, the metadata sweep, the projection sweep, and the star check. The first retry delay is 10
 // minutes, so a repo goes out again within 10 minutes of its backoff ending, a repo due a metadata embedding gets it
@@ -32,7 +33,8 @@ const pruneSchedule = "40 * * * *";
 // Listing reads the nightly count. It runs on a sweep minute, so it wakes the database no extra time.
 const knowledgeCountSchedule = "30 3 * * *";
 // The people list changes by the day, so it refreshes nightly, on a sweep minute after the count. Topic pages read the
-// people list's copy of stars, so they refresh right after it, in the same run.
+// people list's copy of stars, so they refresh right after it, in the same run, and the trending page, which names
+// topics with a page, after them.
 const peopleSchedule = "50 3 * * *";
 
 export const scheduleAll = <E>(
@@ -60,6 +62,10 @@ export const scheduleAll = <E>(
     Cloudflare.Workers.cron(pruneSchedule, () => Prune.run(runtime).pipe(observe("Prune"))),
     Cloudflare.Workers.cron(knowledgeCountSchedule, () => KnowledgeCount.run(runtime).pipe(observe("Knowledge count"))),
     Cloudflare.Workers.cron(peopleSchedule, () =>
-      People.run(runtime).pipe(observe("People"), Effect.andThen(Topics.run(runtime).pipe(observe("Topics")))),
+      People.run(runtime).pipe(
+        observe("People"),
+        Effect.andThen(Topics.run(runtime).pipe(observe("Topics"))),
+        Effect.andThen(Trending.run(runtime).pipe(observe("Trending"))),
+      ),
     ),
   ]);

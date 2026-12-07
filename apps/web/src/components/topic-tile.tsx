@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { avatarOf } from "../lib/avatar.ts";
 import type { Topic } from "../lib/rpc.ts";
 import { loginPage } from "../lib/stars-route.ts";
-import { topicMix } from "../lib/topic-intro.ts";
+import { topicHeading, topicMix } from "../lib/topic-intro.ts";
 import { topicPath } from "../lib/topic-path.ts";
 import { topicVisual } from "../lib/topic-visual.ts";
 import { formatCount, peopleCount } from "../lib/whose.ts";
@@ -73,9 +73,9 @@ function Intro({ topic }: { topic: Topic }) {
   );
 }
 
-// The topic a page is about: its logo when it has one, its name as the page's heading, its own repo on GitHub, how many
-// repos it holds and how many of them people here star, and share. Then what it is, and the people into it close the
-// tile.
+// The topic a page is about: its logo when it has one, its name or the search its page answers as the page's heading,
+// its own repo on GitHub, how many repos it holds and how many of them people here star, and share. Then what it is,
+// and the people into it close the tile.
 export function TopicTile({ topic, query }: { topic: Topic; query: string | undefined }) {
   const { home } = topic;
   return (
@@ -84,8 +84,8 @@ export function TopicTile({ topic, query }: { topic: Topic; query: string | unde
         {topic.icon !== null && <RepoIcon visual={topicVisual(topic)} size="heading" />}
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:gap-1">
           <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-0.5">
-            <h1 className="min-w-0 font-display text-name font-semibold tracking-[-0.01em] break-all sm:text-4xl sm:tracking-tight">
-              {topic.topic}
+            <h1 className="min-w-0 font-display text-name font-semibold tracking-[-0.01em] break-words sm:text-4xl sm:tracking-tight">
+              {topicHeading(topic)}
             </h1>
             {home !== null && (
               <span className="font-sans text-sm font-medium sm:text-[15px] sm:leading-5">

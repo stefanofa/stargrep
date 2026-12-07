@@ -120,7 +120,7 @@ export const canonicalTopic = (topic: string): string => {
 const TopicHome = Schema.Struct({ owner: Schema.String, icon: Schema.NullOr(RepoIcon) });
 export type TopicHome = typeof TopicHome.Type;
 
-const TopicCount = Schema.Struct({
+export const TopicCount = Schema.Struct({
   topic: Schema.String,
   repos: Schema.Int,
   ranked: Schema.Int,
@@ -224,8 +224,9 @@ const decodeSize = rowsDecoder(Schema.Struct({ repos: Schema.Int }));
 const textArray = (values: ReadonlyArray<string>) => sql`${sql.param(values)}::text[]`;
 
 // The home repo of the topic row t, joined as h, as a TopicHome.
-const homeJoin = (t: SQL) => sql`left join ${repos} h on h.id = ${t}.home and h.gone_at is null and not h.archived`;
-const homeObject = sql`case when h.id is null then null else jsonb_build_object('owner', h.owner, 'icon',
+export const homeJoin = (t: SQL) =>
+  sql`left join ${repos} h on h.id = ${t}.home and h.gone_at is null and not h.archived`;
+export const homeObject = sql`case when h.id is null then null else jsonb_build_object('owner', h.owner, 'icon',
   case when h.icon_key is null then null
   else jsonb_build_object('key', h.icon_key, 'source', h.icon_source, 'plate', h.icon_plate, 'size', h.icon_size) end) end`;
 const aliasPairs = Object.entries(topicAliases);
@@ -546,17 +547,12 @@ const like = (text: string) => text.replace(/[\\%_]/g, (character) => `\\${chara
 const chunks = <A>(items: ReadonlyArray<A>, size: number): ReadonlyArray<ReadonlyArray<A>> =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
 
-export const make = Effect.gen(function* () {
-  const { run, withLongTimeout } = yield* Postgres.Postgres;
-  const { query } = statements(run);
-  const long = (operation: Operation, statement: SQL) =>
-    withLongTimeout(query(operation, decodeCount, statement)).pipe(Effect.map((rows) => rows[0]?.count ?? 0));
-
-  // The listed repos in the order the IDs give, gone and archived ones left out until the next refresh drops them.
-  const listedRepos = (ids: ReadonlyArray<number>) =>
+// The listed repos by ID, gone and archived ones left out until the next refresh drops them.
+export const listedRepos =
+  (run: Postgres.Postgres["Service"]["run"], operation: Operation) => (ids: ReadonlyArray<number>) =>
     ids.length === 0
       ? Effect.succeed(new Map<number, TopicRepo>())
-      : run("topics.page", (db) =>
+      : run(operation, (db) =>
           db
             .select({
               id: repos.id,
@@ -569,7 +565,7 @@ export const make = Effect.gen(function* () {
             .leftJoin(repoMetrics, eq(repoMetrics.repoId, repos.id))
             .where(inArray(repos.id, ids as Array<RepoId>)),
         ).pipe(
-          Effect.flatMap(decodeRepos("topics.page")),
+          Effect.flatMap(decodeRepos(operation)),
           Effect.map(
             (found) =>
               new Map(
@@ -579,6 +575,12 @@ export const make = Effect.gen(function* () {
               ),
           ),
         );
+
+export const make = Effect.gen(function* () {
+  const { run, withLongTimeout } = yield* Postgres.Postgres;
+  const { query } = statements(run);
+  const long = (operation: Operation, statement: SQL) =>
+    withLongTimeout(query(operation, decodeCount, statement)).pipe(Effect.map((rows) => rows[0]?.count ?? 0));
 
   // Picks each listed topic's home from the repos that may be one, and writes it.
   const findHomes = Effect.gen(function* () {
@@ -667,7 +669,7 @@ export const make = Effect.gen(function* () {
       if (row === undefined) return Option.none();
       const [found, faces] = yield* Effect.all(
         [
-          listedRepos([...(row.home === null ? [] : [row.home]), ...row.core, ...row.built]),
+          listedRepos(run, "topics.page")([...(row.home === null ? [] : [row.home]), ...row.core, ...row.built]),
           query(
             "topics.page",
             decodePeople,

@@ -1,6 +1,7 @@
 import { createFileRoute, lazyRouteComponent, notFound, redirect } from "@tanstack/react-router";
 import { Failure } from "../components/problem-page.tsx";
 import { canonicalLinks, pagePath, previewMeta, siteTitle, topicImage } from "../lib/preview.ts";
+import { repoSearch } from "../lib/repo-search.ts";
 import { topicPattern } from "../lib/topic-path.ts";
 
 const loadTopic = () => import("../components/topic-page.tsx");
@@ -11,7 +12,7 @@ export const Route = createFileRoute("/topics/$topic")({
   codeSplitGroupings: [],
   validateSearch: (search: Record<string, unknown>): { q?: string; repo?: string } => ({
     ...(typeof search.q === "string" && search.q.trim() !== "" ? { q: search.q.slice(0, 500) } : {}),
-    ...(typeof search.repo === "string" && search.repo !== "" ? { repo: search.repo.slice(0, 200) } : {}),
+    ...repoSearch(search),
   }),
   beforeLoad: ({ params: { topic }, search }) => {
     const lower = topic.toLowerCase();

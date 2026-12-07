@@ -1,12 +1,14 @@
+import { bestOf } from "../lib/best-of.ts";
 import type { Client } from "../lib/rpc.ts";
 import { indexable } from "./robots.ts";
 
 // A topic gets a place in the sitemap once this many of its repos rank, and only the topics the most synced developers
-// are into, so search engines see the topics worth landing on. Raise the count as Search Console shows them indexed.
+// are into, so search engines see the topics worth landing on, plus every one of those whose page answers a common
+// search. Raise the count as Search Console shows them indexed.
 export const sitemapRanked = 100;
 export const sitemapTopics = 300;
 
-const pages = ["/", "/people", "/topics", "/developers"];
+const pages = ["/", "/people", "/topics", "/trending", "/developers"];
 
 interface Entry {
   readonly path: string;
@@ -26,7 +28,7 @@ const topicEntries = async (client: Client) => {
   }
   return topics
     .sort((a, b) => b.devs - a.devs)
-    .slice(0, sitemapTopics)
+    .filter(({ topic }, place) => place < sitemapTopics || bestOf.has(topic))
     .map(({ topic }): Entry => ({ path: `/topics/${encodeURIComponent(topic)}` }));
 };
 
@@ -57,7 +59,7 @@ ${entries.map(url).join("\n")}
 // The params that open a repo panel, filter a list, or change how it reads. Every page names its own path as canonical
 // without them, so crawling each one costs a fetch and finds nothing new. A search, ?q=, stays crawlable, since a shared
 // search is how most links reach a person's page, and so does the landing's ?user=.
-const uncrawled = ["repo", "lang", "archived", "starred", "topic", "sort", "view", "months", "error"];
+const uncrawled = ["repo", "lang", "archived", "starred", "topic", "sort", "view", "months", "period", "error"];
 
 // Search engines may read only prod's own host, and find its sitemap here.
 export const robots = (url: string) =>

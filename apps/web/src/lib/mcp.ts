@@ -19,5 +19,6 @@ export const mcpTools = [
   { name: "listTopics", does: "lists the GitHub topics stargrep has a page for" },
   { name: "topic", does: "reads a topic's page: its repos developers star most, related topics, and who stars them" },
   { name: "topicPages", does: "says which of some GitHub topics have a page" },
+  { name: "trending", does: "lists the repos developers starred most this week or this month" },
   { name: "config", does: "names the demo account and its example queries" },
 ] as const;

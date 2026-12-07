@@ -182,7 +182,7 @@ const web = Effect.gen(function* () {
     check(
       "the OpenAPI document lists every route",
       paths.join(" ") ===
-        "/config /facets /people /people/{login}/similar /repos/{id} /repos/{id}/similar /search /stars/{login} /stars/{login}/languages /stars/{login}/taste /sync/{login} /topics /topics/pages /topics/{topic}",
+        "/config /facets /people /people/{login}/similar /repos/{id} /repos/{id}/similar /search /stars/{login} /stars/{login}/languages /stars/{login}/taste /sync/{login} /topics /topics/pages /topics/{topic} /trending",
       {
         status: spec.status,
         paths,
@@ -233,6 +233,7 @@ const web = Effect.gen(function* () {
         "listTopics",
         "topic",
         "topicPages",
+        "trending",
       ].every((name) => toolList.includes(`"name":"${name}"`)),
       { status: tools.status },
     ),

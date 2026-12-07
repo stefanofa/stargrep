@@ -3,7 +3,7 @@ import { type ReactNode, useEffect } from "react";
 import { setCookie } from "../lib/cookies.ts";
 import { type Segment, segmentCookie } from "../lib/discover.ts";
 
-const segments: ReadonlyArray<Segment> = ["people", "topics"];
+const segments: ReadonlyArray<Segment> = ["people", "topics", "trending"];
 const year = 365 * 24 * 60 * 60;
 
 // The open segment is current whatever its address filters, as the router would mark it.
@@ -22,7 +22,7 @@ export function DiscoverHead({ segment, children }: { segment: Segment; children
   useEffect(() => setCookie(segmentCookie, segment, year), [segment]);
   return (
     <section className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-1 sm:pt-3">
-      <div className="flex items-center justify-between gap-5">
+      <div className="flex items-center justify-between gap-3 sm:gap-5">
         <h1 className="font-display text-2xl font-semibold tracking-[-0.02em] sm:text-4xl">
           discover<span className="sr-only">{` ${segment}`}</span>
         </h1>
@@ -34,7 +34,7 @@ export function DiscoverHead({ segment, children }: { segment: Segment; children
                   to={`/${each}`}
                   activeOptions={current}
                   aria-current={each === segment ? "page" : undefined}
-                  className="flex rounded-full px-3.5 py-[7px] font-sans text-meta font-medium text-secondary-foreground transition-[color,background-color] duration-120 hover:text-foreground aria-[current=page]:bg-primary aria-[current=page]:font-semibold aria-[current=page]:text-primary-foreground sm:px-[18px] sm:py-2 sm:text-[15px]"
+                  className="flex rounded-full px-3 py-[7px] font-sans text-meta font-medium text-secondary-foreground transition-[color,background-color] duration-120 hover:text-foreground aria-[current=page]:bg-primary aria-[current=page]:font-semibold aria-[current=page]:text-primary-foreground sm:px-[18px] sm:py-2 sm:text-[15px]"
                 >
                   {each}
                 </Link>
