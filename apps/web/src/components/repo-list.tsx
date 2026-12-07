@@ -21,16 +21,15 @@ const rule = "border-t-[1.5px] border-muted";
 const row = "flex min-w-0 items-center gap-3 py-3 sm:gap-3.5";
 
 // One repo: its place, icon, name, owner and one line about it, then how many people here and on GitHub star it, which
-// phones fold into the owner's line to give the summary two lines. The
-// link opens the repo panel through ?repo=, so a plain click opens it in place and any other click opens the page with
-// the panel open.
+// phones fold into the owner's line to give the summary two lines. The link is the repo's own page, which crawlers
+// follow, and a plain click opens the repo panel in place instead.
 function RepoRow({ repo, place, onOpen }: { repo: ListedRepo; place: number | undefined; onOpen: OpenListed }) {
   const ranked = "devs" in repo;
   return (
     <li className={rule}>
       <Link
-        to="."
-        search={(previous) => ({ ...previous, repo: `${repo.owner}/${repo.name}` })}
+        to="/$owner/$repo"
+        params={{ owner: repo.owner, repo: repo.name }}
         onClick={(event) => {
           if (!plainClick(event)) return;
           event.preventDefault();

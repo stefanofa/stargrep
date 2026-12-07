@@ -1,13 +1,12 @@
 import { RepoIcon, Tile } from "@stargrep/ui";
 import { Link } from "@tanstack/react-router";
-import { avatarOf } from "../lib/avatar.ts";
 import type { Topic } from "../lib/rpc.ts";
-import { loginPage } from "../lib/stars-route.ts";
 import { topicHeading, topicMix } from "../lib/topic-intro.ts";
 import { topicPath } from "../lib/topic-path.ts";
 import { topicVisual } from "../lib/topic-visual.ts";
 import { formatCount, peopleCount } from "../lib/whose.ts";
 import { ExternalTextLink, textLinkClass } from "./external-text-link.tsx";
+import { PersonPill } from "./person-pill.tsx";
 import { ShareButton, type Shared } from "./share-button.tsx";
 
 const topicShared = (topic: string): Shared => ({
@@ -28,20 +27,7 @@ function People({ topic }: { topic: Topic }) {
         <ul className="contents">
           {topic.people.map((person) => (
             <li key={person.login} className="shrink-0">
-              <Link
-                {...loginPage(person.login)}
-                className="flex items-center gap-2 rounded-full bg-background py-1 pr-3.5 pl-1 font-sans text-meta font-semibold whitespace-nowrap transition-colors duration-120 hover:bg-accent-soft"
-              >
-                <img
-                  src={avatarOf(person.login, 28)}
-                  alt=""
-                  width={28}
-                  height={28}
-                  loading="lazy"
-                  className="size-7 shrink-0 rounded-full bg-accent-soft outline-1 -outline-offset-1 outline-image-edge"
-                />
-                {`@${person.login}`}
-              </Link>
+              <PersonPill login={person.login} />
             </li>
           ))}
         </ul>

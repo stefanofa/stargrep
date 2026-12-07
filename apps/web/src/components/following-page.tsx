@@ -18,7 +18,9 @@ import { avatarOf } from "../lib/avatar.ts";
 import { checkedAgo, type DayGroup, dayGroup, on, weeksAgo, when, withinWeek } from "../lib/follow-time.ts";
 import { follow, useFollows } from "../lib/follows.ts";
 import { useGitHubFollowing } from "../lib/github-following.ts";
+import type { Session } from "../lib/page-data.ts";
 import { plainDetail } from "../lib/plain-detail.ts";
+import { indexing, previewMeta, siteTitle } from "../lib/preview.ts";
 import { repoVisual } from "../lib/repo-visual.ts";
 import { api, type FeedRepo, type FollowingFeed, type MonthlyPicks, type Person } from "../lib/rpc.ts";
 import { loginPage } from "../lib/stars-route.ts";
@@ -28,10 +30,11 @@ import { textLinkClass } from "./external-text-link.tsx";
 import { FollowPill } from "./follows.tsx";
 import { Page } from "./page.tsx";
 import { PicksSwitch } from "./picks-switch.tsx";
+import { repoPageLink } from "./repo-page-link.tsx";
 import { SignInButton } from "./sign-in-button.tsx";
 import { TopicChips } from "./topic-chips.tsx";
 
-export { FollowingPeoplePage, loadFollowedPeople } from "./following-people.tsx";
+export { FollowingPeoplePage, followedPeoplePage } from "./following-people.tsx";
 
 // What /following shows: a signed-out visitor's explanation, a signed-in viewer's feed, or a feed that failed to load.
 // A viewer who follows nobody gets the people most like them, read on the server, for the cold start.
@@ -56,7 +59,7 @@ const alikeOf = () =>
       () => [],
     );
 
-export const loadFollowing = async (signedIn: boolean): Promise<FollowingData> => {
+const loadFollowing = async (signedIn: boolean): Promise<FollowingData> => {
   if (!signedIn) {
     const page = await api()
       .people({ sort: "recently-active", limit: 6 })
@@ -79,6 +82,29 @@ export const loadFollowing = async (signedIn: boolean): Promise<FollowingData> =
   } catch {
     return { kind: "failed" };
   }
+};
+
+const path = "/following";
+
+// The route's loader: what the people the viewer follows starred, or how to start signed out, and the page's head.
+// Signed in it shows one viewer's follows, and signed out only how to sign in, so search engines leave it out.
+export const followingPage = async (session: Session | undefined) => {
+  if (session === undefined) throw new Error("no session");
+  const robots = indexing(session.site, path, false);
+  return {
+    data: await loadFollowing(session.viewer !== null),
+    head: {
+      meta: [
+        ...previewMeta(session.site, {
+          title: `following · ${siteTitle}`,
+          description: "See the GitHub repos the developers you follow starred lately.",
+          path,
+        }),
+        ...robots.meta,
+      ],
+      links: robots.links,
+    },
+  };
 };
 
 const pageHeading = "font-display text-2xl font-semibold tracking-[-0.02em] sm:text-4xl";
@@ -516,6 +542,7 @@ function Feed({
         onOpenChange={setPanelOpen}
         returnFocus={open?.opener ?? null}
         topics={<TopicChips topics={open?.repo.topics ?? []} />}
+        page={repoPageLink(open?.repo)}
       />
     </>
   );
