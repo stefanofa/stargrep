@@ -20,7 +20,7 @@ import { testServer } from "./serve.ts";
 
 // The real API behind the stars pages, with fake services: the demo account stefanofa is synced with three stars in two
 // pages, of which mobile-mcp answers the demo query and asciinema, on the second page, is new and not read yet; octodone
-// is synced with the same three stars and no answer by meaning; octosync is importing, two stars in; every other login
+// is synced with the same three stars and no answer by meaning, and so is octostars, whose library only one test loads; octosync is importing, two stars in; every other login
 // is unknown, ghost-login is no one on GitHub, and gone-login is no one on GitHub as of a lookup minutes ago. Each process
 // keeps its own record of the imports it was asked for.
 // With STARGREP_SIGNED_IN set to one of those logins, every request comes from that account, signed in.
@@ -52,6 +52,7 @@ const perPage = 2;
 const accounts: Record<string, { id: number; repos: ReadonlyArray<Db.Repo>; synced: boolean }> = {
   stefanofa: { id: 11, repos: demoRepos, synced: true },
   octodone: { id: 13, repos: demoRepos, synced: true },
+  octostars: { id: 14, repos: demoRepos, synced: true },
   octosync: { id: 12, repos: demoRepos.slice(1), synced: false },
 };
 
@@ -97,7 +98,7 @@ const syncRequests = Layer.mock(SyncRequests.SyncRequests, {
   }),
   status: (login: Login) =>
     Effect.succeed(
-      login.toLowerCase() === "stefanofa" || login.toLowerCase() === "octodone"
+      accounts[login.toLowerCase()]?.synced === true
         ? { state: "done", syncedAt: at, starredTotal: demoRepos.length, accountType: "user" }
         : login.toLowerCase() === "octosync"
           ? { state: "queued", requestedAt: at, syncedAt: null, ...looked }

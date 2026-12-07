@@ -78,6 +78,7 @@ export const pageFor = (request: PageRequest, { viewer, config, repoStars, site 
     config,
     query,
     first: null,
+    newest: null,
     sync: null,
     refusal: null,
     opened: null,
@@ -182,7 +183,8 @@ export function Stars({ data, onPose }: { data: PageData; onPose: (pose: PipPose
   const library = hydrated ? getLibrary(owner, policy.library, empty) : undefined;
   const collection = library?.collection;
   const [retrying, setRetrying] = useState(false);
-  const [at] = useState(() => first?.at ?? now());
+  const [at] = useState(() => first?.at ?? data.newest?.at ?? now());
+  const newest = useMemo(() => data.newest?.repos.map((repo) => ({ ...repo, text: searchText(repo) })), [data.newest]);
   const params: Params = useSearch({ strict: false });
   const navigate = useNavigate();
   const router = useRouter();
@@ -314,6 +316,7 @@ export function Stars({ data, onPose }: { data: PageData; onPose: (pose: PipPose
     panelRepo === undefined
       ? undefined
       : (entries.find(named) ??
+        newest?.find(named) ??
         (data.opened !== null && named(data.opened) ? { ...data.opened, text: searchText(data.opened) } : undefined));
   const hit = hits.find((result) => result.id === entry?.id);
   const opened = entry && (hit ? withReply(entry, hit) : entry);
@@ -362,8 +365,22 @@ export function Stars({ data, onPose }: { data: PageData; onPose: (pose: PipPose
             )}
           </EmptyTile>
         );
+      // The server's newest stars hold the library's place in the same element, so its tiles stay as the library lands.
       case "loading":
-        return <Waiting view={view} searching={current.searching} />;
+        return current.searching || newest === undefined ? (
+          <Waiting view={view} searching={current.searching} />
+        ) : (
+          <LibraryView
+            entries={newest}
+            partial={data.newest?.more === true}
+            at={at}
+            view={view}
+            sort={sort}
+            search={links}
+            arriving={current.arriving}
+            onOpen={open}
+          />
+        );
       case "library":
         return (
           <LibraryView
