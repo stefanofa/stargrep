@@ -1,6 +1,6 @@
 import { createFileRoute, lazyRouteComponent } from "@tanstack/react-router";
 import { Failure } from "../components/problem-page.tsx";
-import { canonicalLinks, previewMeta, siteTitle } from "../lib/preview.ts";
+import { indexing, previewMeta, siteTitle } from "../lib/preview.ts";
 
 const loadFollowing = () => import("../components/following-page.tsx");
 
@@ -18,10 +18,14 @@ export const Route = createFileRoute("/following/")({
     const page = await loadFollowing();
     return { site: session.site, data: await page.loadFollowing(session.viewer !== null) };
   },
-  head: ({ loaderData }) => ({
-    meta: previewMeta(loaderData?.site, { title, description, path }),
-    links: canonicalLinks(loaderData?.site, path),
-  }),
+  // Signed in it shows one viewer's follows, and signed out only how to sign in, so search engines leave it out.
+  head: ({ loaderData }) => {
+    const robots = indexing(loaderData?.site, path, false);
+    return {
+      meta: [...previewMeta(loaderData?.site, { title, description, path }), ...robots.meta],
+      links: robots.links,
+    };
+  },
   // The page carries one viewer's follows in its HTML, so no cache may store it.
   headers: () => ({ "cache-control": "private, no-store" }),
   pendingComponent: lazyRouteComponent(loadFollowing, "FollowingLoading"),

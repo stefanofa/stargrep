@@ -1,6 +1,6 @@
 import { isGitHubLogin } from "@stargrep/github/login";
 import { notFound, redirect } from "@tanstack/react-router";
-import { type Params, reservedLogin } from "./search-params.ts";
+import type { Params } from "./search-params.ts";
 
 // The hero's username field sends this parameter to / when someone submits it before the page hydrates.
 export const typedLoginParam = "user";
@@ -11,20 +11,21 @@ export const typedLogin = (typed: string) => {
   return isGitHubLogin(login) ? login : undefined;
 };
 
-// Where a login's stars live. A login named like a stargrep path, such as api, lives at /@login.
-export const loginPage = (login: string) =>
-  reservedLogin(login)
-    ? { to: "/@{$login}" as const, params: { login } }
-    : { to: "/{-$login}" as const, params: { login } };
+// Where a login's stars live: /@login, the one address search engines and shared links know.
+export const loginPage = (login: string) => ({ to: "/@{$login}" as const, params: { login } });
 
 // The path of loginPage, for a plain link.
-export const loginHref = (login: string) => (reservedLogin(login) ? `/@${login}` : `/${login}`);
+export const loginHref = (login: string) => `/@${login}`;
 
 // A stars page answers only for a GitHub login.
-export const guardLogin = (login: string, search: Params, pathname: string) => {
+export const guardLogin = (login: string) => {
   if (!isGitHubLogin(login)) throw notFound();
-  if (reservedLogin(login) && !pathname.startsWith("/@"))
-    throw redirect({ to: "/@{$login}", params: { login }, search, replace: true });
+};
+
+// /login was a login's address before /@login, so old links and search results move there for good, with their search.
+export const movedLogin = (login: string, search: Params) => {
+  guardLogin(login);
+  throw redirect({ ...loginPage(login), search, replace: true, statusCode: 301 });
 };
 
 export const guardHome = (searchStr: string) => {

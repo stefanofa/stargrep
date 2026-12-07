@@ -5,11 +5,11 @@ import { loadPage, pageHead } from "../lib/load-page.ts";
 import { validateParams } from "../lib/search-params.ts";
 import { guardLogin } from "../lib/stars-route.ts";
 
-// Any login's stars at /@login, the only address for a login named like a stargrep path.
+// Any login's stars at /@login.
 export const Route = createFileRoute("/@{$login}")({
   codeSplitGroupings: [],
   validateSearch: validateParams,
-  beforeLoad: ({ params: { login }, search, location }) => guardLogin(login, search, location.pathname),
+  beforeLoad: ({ params: { login } }) => guardLogin(login),
   loader: async ({ params: { login }, parentMatchPromise }) =>
     loadPage({ login }, (await parentMatchPromise).loaderData),
   head: ({ loaderData, match }) => pageHead(loaderData, { pathname: match.pathname, query: match.search.q }),

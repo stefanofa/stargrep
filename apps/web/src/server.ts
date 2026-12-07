@@ -31,7 +31,7 @@ const serveCard = (request: Request, context: ExecutionContext) =>
       )
     : undefined;
 
-// The sitemap reads the topic list, which changes once a night, so it keeps an hour in the Worker's cache.
+// The sitemap reads the topic and people lists, which change once a night, so it keeps an hour in the Worker's cache.
 const serveCrawlers = (request: Request, context: ExecutionContext) => {
   const url = new URL(request.url);
   if (url.pathname === "/robots.txt")
@@ -46,7 +46,10 @@ const serveCrawlers = (request: Request, context: ExecutionContext) => {
     .match(key)
     .then(async (cached) => {
       if (cached !== undefined) return cached;
-      const body = await sitemap(inProcessFor(request), url.origin);
+      // Everyone gets the same sitemap, so it reads the API as a signed-out visitor, whose people list leaves no one out.
+      const signedOut = new Request(request.url, { headers: request.headers });
+      signedOut.headers.delete("cookie");
+      const body = await sitemap(inProcessFor(signedOut), url.origin);
       const response = new Response(body, {
         headers: { "content-type": "application/xml", "cache-control": "public, max-age=3600" },
       });

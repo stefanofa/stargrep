@@ -129,7 +129,7 @@ const watchScreen = () => {
 
 // The demo's planned answer for this shared link's query sits in the API's answer cache, stored minutesAgo before the
 // render. No keyword in it matches a star, so only that answer names mobile-mcp.
-const cachedPath = "/stefanofa?q=phone%20automation";
+const cachedPath = "/@stefanofa?q=phone%20automation";
 const cachedSearch = (minutesAgo: number) => ({
   STARGREP_CACHED_SEARCH: JSON.stringify({ q: "phone automation", minutesAgo }),
 });
@@ -168,7 +168,7 @@ describe("a stars page from the Worker to the browser", () => {
     expect(page.status).toBe(200);
     // The example is the one search a page asks for on the server, and it opens that search on its person's page.
     expect(page.searched).toEqual(["let an ai agent control my iphone"]);
-    expect(page.html).toContain('href="/stefanofa?q=let+an+ai+agent+control+my+iphone"');
+    expect(page.html).toContain('href="/@stefanofa?q=let+an+ai+agent+control+my+iphone"');
     expect(page.html).toContain(" found 1!");
     expect(page.html).toContain("mobile-mcp");
     expect(page.html).not.toContain('type="search"');
@@ -176,7 +176,7 @@ describe("a stars page from the Worker to the browser", () => {
     expect(page.html).not.toContain("<!--$?-->");
 
     await hydratePage("/", page.html);
-    const example = () => document.querySelector('a[href^="/stefanofa?q="]')?.closest("[data-slot=tile]")?.textContent;
+    const example = () => document.querySelector('a[href^="/@stefanofa?q="]')?.closest("[data-slot=tile]")?.textContent;
     const painted = example();
     expect(painted).toContain("mobile-mcp");
     await act(async () => {
@@ -188,13 +188,13 @@ describe("a stars page from the Worker to the browser", () => {
   }, 60_000);
 
   test("a shared link with another query paints its keyword matches and searches nothing on the server", async () => {
-    const page = await renderOnServer("/stefanofa?q=terminal");
+    const page = await renderOnServer("/@stefanofa?q=terminal");
     expect(page.html).toContain("found 1!");
     expect(page.html).toContain(">asciinema</a>");
     expect(page.html).not.toContain("loading @stefanofa");
     expect(page.searched).toEqual([]);
 
-    const router = await hydratePage("/stefanofa?q=terminal", page.html);
+    const router = await hydratePage("/@stefanofa?q=terminal", page.html);
     // The page has no answer by meaning, so the browser searches for one through the API.
     const loaded = router.state.matches.at(-1)?.loaderData as { first: { hits: unknown } | null } | undefined;
     expect(loaded?.first?.hits).toBeNull();
@@ -208,11 +208,11 @@ describe("a stars page from the Worker to the browser", () => {
 
   test("a shared link paints the answer by meaning the API cache holds for it, and searches nothing on the server", async () => {
     const cases = [
-      ["/stefanofa?q=phone%20automation", undefined, "miss"],
-      ["/stefanofa?q=phone%20automation", 1, "hit"],
-      ["/stefanofa?q=Phone%20%20Automation", 6, "stale"],
-      ["/stefanofa?q=phone%20automation", 24 * 60 + 6, "miss"],
-      ["/octodone?q=phone%20automation", 1, "miss"],
+      ["/@stefanofa?q=phone%20automation", undefined, "miss"],
+      ["/@stefanofa?q=phone%20automation", 1, "hit"],
+      ["/@stefanofa?q=Phone%20%20Automation", 6, "stale"],
+      ["/@stefanofa?q=phone%20automation", 24 * 60 + 6, "miss"],
+      ["/@octodone?q=phone%20automation", 1, "miss"],
     ] as const;
     for (const [path, minutesAgo, outcome] of cases) {
       const page = await renderOnServer(path, undefined, minutesAgo === undefined ? {} : cachedSearch(minutesAgo));
@@ -272,17 +272,30 @@ describe("a stars page from the Worker to the browser", () => {
 
   test("an HTML request for a person's page, the demo's included, makes no search and no model call", async () => {
     for (const path of [
-      "/octodone?q=a%20sentence%20no%20one%20asked%20before",
-      "/stefanofa?q=another%20cold%20sentence",
-      "/stefanofa",
+      "/@octodone?q=a%20sentence%20no%20one%20asked%20before",
+      "/@stefanofa?q=another%20cold%20sentence",
+      "/@stefanofa",
     ]) {
       const page = await renderOnServer(path);
       expect([path, page.status, page.searched]).toEqual([path, 200, []]);
     }
   }, 60_000);
 
+  test("search engines get a login's page once it has stars to show", async () => {
+    const noindex = '<meta name="robots" content="noindex"/>';
+    for (const [path, indexed] of [
+      ["/@stefanofa", true],
+      ["/@stefanofa?q=terminal", true],
+      ["/@fresh-login", false],
+      ["/@octosync", false],
+    ] as const) {
+      const page = await renderOnServer(path);
+      expect([path, !page.html.includes(noindex)]).toEqual([path, indexed]);
+    }
+  }, 60_000);
+
   test("a login no import has written gets no first answer for a shared query, only its import state", async () => {
-    const page = await renderOnServer("/octosync?q=fuzzy");
+    const page = await renderOnServer("/@octosync?q=fuzzy");
     expect(page.html).toMatch(/<h1[^>]*>@octosync<\/h1>/);
     expect(page.html).toContain("stars arriving");
     expect(page.html).not.toContain(">fzf</a>");
@@ -291,14 +304,14 @@ describe("a stars page from the Worker to the browser", () => {
 
   test("a shared link to a repo opens its panel as the page hydrates, before the library loads", async () => {
     // No other test loads octodone's library, which this process would keep.
-    const page = await renderOnServer("/octodone?q=fuzzy&repo=junegunn%2Ffzf");
+    const page = await renderOnServer("/@octodone?q=fuzzy&repo=junegunn%2Ffzf");
     expect(page.html).toContain("found 1");
     let release = () => {};
     libraryHeld = new Promise((resolve) => {
       release = resolve;
     });
     try {
-      await hydratePage("/octodone?q=fuzzy&repo=junegunn%2Ffzf", page.html);
+      await hydratePage("/@octodone?q=fuzzy&repo=junegunn%2Ffzf", page.html);
       // The library's reads are held, so the panel's repo came with the page.
       await waitFor(() => expect(document.querySelector("[role=dialog] h2")?.textContent).toBe("fzf"));
     } finally {
@@ -309,7 +322,7 @@ describe("a stars page from the Worker to the browser", () => {
   }, 60_000);
 
   test("a shared link whose library the server can't read in time paints without it, and the browser loads it", async () => {
-    const path = "/stefanofa?q=terminal&repo=asciinema%2Fasciinema";
+    const path = "/@stefanofa?q=terminal&repo=asciinema%2Fasciinema";
     const page = await renderOnServer(path, undefined, { STARGREP_HELD_STARS: "1" });
     expect(page.status).toBe(200);
     expect(page.html).not.toContain("found 1");
@@ -320,7 +333,7 @@ describe("a stars page from the Worker to the browser", () => {
     await waitFor(() => expect(document.querySelector("[role=dialog] h2")?.textContent).toBe("asciinema"));
     expect(errors).toEqual([]);
 
-    const plain = await renderOnServer("/stefanofa", undefined, { STARGREP_HELD_STARS: "1" });
+    const plain = await renderOnServer("/@stefanofa", undefined, { STARGREP_HELD_STARS: "1" });
     expect(plain.status).toBe(200);
     expect(plain.html).not.toContain(">mobile-mcp</a>");
   }, 60_000);
@@ -333,7 +346,7 @@ describe("a stars page from the Worker to the browser", () => {
     expect(sourceLink()?.textContent).toBe("source ★ 1.2k stars");
     expect(errors).toEqual([]);
 
-    const countless = await renderOnServer("/stefanofa?q=terminal");
+    const countless = await renderOnServer("/@stefanofa?q=terminal");
     expect(countless.status).toBe(200);
     expect(countless.html).toContain(">source <");
     expect(countless.html).not.toContain("1.2k");
@@ -364,7 +377,7 @@ describe("a stars page from the Worker to the browser", () => {
   }, 60_000);
 
   test("a signed-in viewer on someone else's page gets the person, not the landing", async () => {
-    const page = await renderOnServer("/stefanofa?q=terminal", session, { STARGREP_SIGNED_IN: "octodone" });
+    const page = await renderOnServer("/@stefanofa?q=terminal", session, { STARGREP_SIGNED_IN: "octodone" });
     expect(page.html).toContain('aria-label="Search @stefanofa&#x27;s stars"');
     expect(lit(page.html)).toEqual([]);
     expect(page.html).not.toContain("only you see this");
@@ -372,13 +385,13 @@ describe("a stars page from the Worker to the browser", () => {
   }, 60_000);
 
   test("a cookie with a broken percent escape counts as no choice, not a failed page", async () => {
-    const page = await renderOnServer("/stefanofa?q=terminal", "stargrep-view=%; stargrep-refused=%E0%A4%A");
+    const page = await renderOnServer("/@stefanofa?q=terminal", "stargrep-view=%; stargrep-refused=%E0%A4%A");
     expect(page.status).toBe(200);
     expect(page.html).toContain("view-tiles");
   }, 60_000);
 
   test("the view this browser picked paints from the server, so the page does not switch on hydration", async () => {
-    const page = await renderOnServer("/stefanofa", "stargrep-view=list");
+    const page = await renderOnServer("/@stefanofa", "stargrep-view=list");
     expect(page.html).toContain("view-list");
     expect(page.html).not.toContain("view-tiles");
   }, 60_000);
@@ -386,28 +399,28 @@ describe("a stars page from the Worker to the browser", () => {
   test("discover opens on the segment this browser opened last, painted by the server and kept on hydration", async () => {
     const discoverLinks = (html: string) =>
       [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>(?:(?!<\/a>).)*discover<\/a>/g)].map(([, href]) => href);
-    expect(discoverLinks((await renderOnServer("/stefanofa?q=terminal")).html)).toEqual(["/people", "/people"]);
-    const page = await renderOnServer("/stefanofa?q=terminal", "stargrep-discover=topics");
+    expect(discoverLinks((await renderOnServer("/@stefanofa?q=terminal")).html)).toEqual(["/people", "/people"]);
+    const page = await renderOnServer("/@stefanofa?q=terminal", "stargrep-discover=topics");
     expect(discoverLinks(page.html)).toEqual(["/topics", "/topics"]);
-    await hydratePage("/stefanofa?q=terminal", page.html);
+    await hydratePage("/@stefanofa?q=terminal", page.html);
     expect(errors).toEqual([]);
   }, 60_000);
 
   test("a login never synced renders ready to import, and only the hydrated page asks for the import", async () => {
-    const page = await renderOnServer("/fresh-login");
+    const page = await renderOnServer("/@fresh-login");
     expect(page.html).toContain("stars arriving");
     expect(page.html).not.toContain("is this you? skip the wait");
     expect(page.html).not.toContain("stargrep:revealed");
     expect(page.requested).toEqual([]);
 
-    await hydratePage("/fresh-login", page.html);
+    await hydratePage("/@fresh-login", page.html);
     await waitFor(() => expect(requested).toEqual(["fresh-login"]));
     expect(errors).toEqual([]);
   }, 60_000);
 
   test("a refused import is remembered: the reload paints the refusal and asks no one again", async () => {
-    const first = await renderOnServer("/ghost-login");
-    await hydratePage("/ghost-login", first.html);
+    const first = await renderOnServer("/@ghost-login");
+    await hydratePage("/@ghost-login", first.html);
     await waitFor(() => expect(heading("GitHub has no one called @ghost-login")).toBeDefined());
     expect(requested).toEqual(["ghost-login"]);
     const cookie = document.cookie;
@@ -416,22 +429,22 @@ describe("a stars page from the Worker to the browser", () => {
     root = undefined;
 
     requested.length = 0;
-    const reload = await renderOnServer("/ghost-login", cookie);
+    const reload = await renderOnServer("/@ghost-login", cookie);
     expect(reload.status).toBe(404);
     expect(reload.html).toContain("GitHub has no one called @ghost-login");
     expect(reload.requested).toEqual([]);
-    await hydratePage("/ghost-login", reload.html);
+    await hydratePage("/@ghost-login", reload.html);
     await waitFor(() => expect(heading("GitHub has no one called @ghost-login")).toBeDefined());
     expect(requested).toEqual([]);
   }, 60_000);
 
   test("a login github didn't have at stargrep's last look answers 404 and paints so, and no one asks again", async () => {
-    const page = await renderOnServer("/gone-login");
+    const page = await renderOnServer("/@gone-login");
     expect(page.status).toBe(404);
     expect(page.html).toContain("GitHub has no one called @gone-login");
     expect(page.html).not.toContain("stars arriving");
     expect(page.requested).toEqual([]);
-    await hydratePage("/gone-login", page.html);
+    await hydratePage("/@gone-login", page.html);
     await waitFor(() => expect(heading("GitHub has no one called @gone-login")).toBeDefined());
     expect(requested).toEqual([]);
     expect(errors).toEqual([]);
@@ -447,11 +460,11 @@ describe("a stars page from the Worker to the browser", () => {
   }, 60_000);
 
   test("an import under way paints the person from the server's status read, and its progress once hydrated", async () => {
-    const page = await renderOnServer("/octosync");
+    const page = await renderOnServer("/@octosync");
     expect(page.html).toContain("stars arriving");
     expect(page.html).toMatch(/<h1[^>]*>@octosync<\/h1>/);
     expect(page.requested).toEqual([]);
-    await hydratePage("/octosync", page.html);
+    await hydratePage("/@octosync", page.html);
     await waitFor(() => expect(rail()).toBe("2 of 10 imported"));
     expect(requested).toEqual([]);
     expect(errors).toEqual([]);
@@ -459,7 +472,10 @@ describe("a stars page from the Worker to the browser", () => {
 
   test("a page whose loader fails sends no word of the error, not even in its hydration data", async () => {
     const secret = "secret detail from the api";
-    const page = await renderOnServer("/octosync", undefined, { NODE_ENV: "production", STARGREP_API_FAILURE: secret });
+    const page = await renderOnServer("/@octosync", undefined, {
+      NODE_ENV: "production",
+      STARGREP_API_FAILURE: secret,
+    });
     expect(page.status).toBe(500);
     expect(page.html).toContain("stargrep tripped");
     expect(page.html).toContain("$_TSR");
@@ -468,7 +484,7 @@ describe("a stars page from the Worker to the browser", () => {
 
   test("a page whose own loader fails shows the styled error page, with no word of the error", async () => {
     const secret = "secret detail from the page loader";
-    const page = await renderOnServer("/octosync", undefined, {
+    const page = await renderOnServer("/@octosync", undefined, {
       NODE_ENV: "production",
       STARGREP_PAGE_FAILURE: secret,
     });
@@ -487,7 +503,7 @@ describe("a stars page from the Worker to the browser", () => {
     expect(form).toMatch(/method="get"/);
     expect(form).toMatch(/<input[^>]*name="user"/);
     for (const [typed, location] of [
-      ["+%40octosync+", "/octosync"],
+      ["+%40octosync+", "/@octosync"],
       ["api", "/@api"],
     ] as const) {
       const sent = await renderOnServer(`/?user=${typed}`);
@@ -497,15 +513,11 @@ describe("a stars page from the Worker to the browser", () => {
     expect(nonsense.status).toBe(200);
   }, 60_000);
 
-  test("a login named like a stargrep path lives at /@login, which any login can use", async () => {
-    const redirected = await renderOnServer("/api?q=rust");
-    expect(redirected.status).toBeGreaterThanOrEqual(300);
-    expect(redirected.status).toBeLessThan(400);
-    expect(redirected.location).toBe("/@api?q=rust");
-    const reserved = await renderOnServer("/@api");
-    expect(reserved.html).toMatch(/<h1[^>]*>@api<\/h1>/);
-    const anyone = await renderOnServer("/@octosync");
-    expect(anyone.html).toMatch(/<h1[^>]*>@octosync<\/h1>/);
+  test("a login's page lives at /@login, and /login moves there for good with its search", async () => {
+    const moved = await renderOnServer("/octosync?q=rust&lang=Rust&repo=a%2Fb");
+    expect([moved.status, moved.location]).toEqual([301, "/@octosync?q=rust&lang=Rust&repo=a%2Fb"]);
+    expect((await renderOnServer("/api")).location).toBe("/@api");
+    expect((await renderOnServer("/@api")).html).toMatch(/<h1[^>]*>@api<\/h1>/);
   }, 60_000);
 });
 
@@ -529,9 +541,9 @@ describe("a person's tabs", () => {
     expect(page.status).toBe(200);
     // A chart that throws on the server hands the page to the browser without a word, but for React's note.
     expect(page.html.match(/Switched to client rendering[^"]*/)?.[0]).toBeUndefined();
-    for (const href of ["/stefanofa?starred=2026-10", "/stefanofa?starred=2026-11", "/stefanofa?lang=TypeScript"])
+    for (const href of ["/@stefanofa?starred=2026-10", "/@stefanofa?starred=2026-11", "/@stefanofa?lang=TypeScript"])
       expect(page.html).toContain(`href="${href}"`);
-    expect(page.html).toContain('href="/stefanofa?topic=mcp"');
+    expect(page.html).toContain('href="/@stefanofa?topic=mcp"');
     // The person's tabs paint with taste current, and stars leads back to the stars page with their count.
     const tabs = page.html.match(/<nav aria-label="@stefanofa&#x27;s page".*?<\/nav>/)?.[0] ?? "";
     expect(
@@ -540,13 +552,13 @@ describe("a person's tabs", () => {
         link.includes("aria-current"),
       ]),
     ).toEqual([
-      ["/stefanofa", false],
+      ["/@stefanofa", false],
       ["/@stefanofa/taste", true],
       ["/@stefanofa/people", false],
     ]);
     expect(page.html).toContain('href="/@stefanofa/people"');
     const unread = await renderOnServer("/@octonever/taste");
-    expect(unread.html).toContain('href="/octonever"');
+    expect(unread.html).toContain('href="/@octonever"');
     expect(unread.html).not.toContain("stars per month");
   }, 60_000);
 
@@ -556,7 +568,7 @@ describe("a person's tabs", () => {
     expect(people.html.match(/Switched to client rendering[^"]*/)?.[0]).toBeUndefined();
     expect(people.html).toContain("stars like @stefanofa&#x27;s");
     const cards = people.html.match(/<ol aria-label="people".*?<\/ol>/)?.[0] ?? "";
-    expect([...cards.matchAll(/href="([^"]*)"/g)].map(([, href]) => href)).toEqual(["/octodone"]);
+    expect([...cards.matchAll(/href="([^"]*)"/g)].map(([, href]) => href)).toEqual(["/@octodone"]);
     const into = (html: string) =>
       [...(html.match(/<nav aria-label="people into a topic".*?<\/nav>/)?.[0] ?? "").matchAll(/<a [^>]*>[^<]*/g)].map(
         ([link]) => [link.replace(/.*>/, ""), link.includes("aria-current")],
@@ -573,6 +585,6 @@ describe("a person's tabs", () => {
     ]);
     expect(narrowed.html).toContain("nobody into rust shares a star with @stefanofa yet");
     const unread = await renderOnServer("/@octonever/people");
-    expect(unread.html).toContain('href="/octonever"');
+    expect(unread.html).toContain('href="/@octonever"');
   }, 60_000);
 });

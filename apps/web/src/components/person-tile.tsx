@@ -8,12 +8,14 @@ import { ExternalTextLink } from "./external-text-link.tsx";
 import { Tabs } from "./tabs.tsx";
 
 // The tabs of a person's page, in order, and where each lives. A tab shows once its route exists, so adding one is one
-// entry here. Your own stars live at /.
+// entry here. Your own stars live at /. The other tabs live under /@login, so stars is current only at its own address.
 const personTabs = [
   {
     name: "stars",
-    link: (login: string, own: boolean): LinkProps =>
-      own ? { to: "/{-$login}", params: { login: undefined } } : loginPage(login),
+    link: (login: string, own: boolean): LinkProps => ({
+      ...(own ? { to: "/{-$login}", params: { login: undefined } } : loginPage(login)),
+      activeOptions: { exact: true },
+    }),
   },
   { name: "taste", link: (login: string): LinkProps => ({ to: "/@{$login}/taste", params: { login } }) },
   { name: "people", link: (login: string): LinkProps => ({ to: "/@{$login}/people", params: { login } }) },
