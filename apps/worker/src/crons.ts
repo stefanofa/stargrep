@@ -10,6 +10,7 @@ import type { RuntimeContext } from "alchemy/RuntimeContext";
 import * as Effect from "effect/Effect";
 import type * as Layer from "effect/Layer";
 import type { Observe } from "./analytics.ts";
+import * as Alternatives from "./jobs/alternatives.ts";
 import * as KnowledgeCount from "./jobs/knowledge-count.ts";
 import * as People from "./jobs/people.ts";
 import * as Prune from "./jobs/prune.ts";
@@ -36,6 +37,9 @@ const knowledgeCountSchedule = "30 3 * * *";
 // people list's copy of stars, so they refresh right after it, in the same run, and the trending page, which names
 // topics with a page, after them.
 const peopleSchedule = "50 3 * * *";
+// Repo pages' alternatives are ranked about an eighth at a time each night, about 8 minutes in all, on a sweep minute
+// after the topics refresh has had time to finish.
+const alternativesSchedule = "0 5 * * *";
 
 export const scheduleAll = <E>(
   runtime: Layer.Layer<
@@ -68,4 +72,5 @@ export const scheduleAll = <E>(
         Effect.andThen(Trending.run(runtime).pipe(observe("Trending"))),
       ),
     ),
+    Cloudflare.Workers.cron(alternativesSchedule, () => Alternatives.run(runtime).pipe(observe("Alternatives"))),
   ]);
