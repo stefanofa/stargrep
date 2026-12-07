@@ -8,6 +8,10 @@ import { indexable } from "./robots.ts";
 export const sitemapRanked = 100;
 export const sitemapTopics = 300;
 
+// The repo pages in the sitemap, the ones the most synced developers star, a pilot to widen as Search Console shows them
+// indexed.
+export const sitemapRepos = 500;
+
 const pages = ["/", "/people", "/topics", "/trending", "/developers"];
 
 interface Entry {
@@ -43,10 +47,24 @@ const personEntries = async (client: Client) => {
   return people;
 };
 
-// The site's pages, the topic pages most developers are into, most first, then the people list's pages.
-export const sitemap = async (client: Client, origin: string) => {
-  const [topics, people] = await Promise.all([topicEntries(client), personEntries(client)]);
-  const entries = [...pages.map((path) => ({ path })), ...topics, ...people];
+// The repo pages search engines should index, the most starred by synced developers first, each changed last when its
+// alternatives were ranked.
+const repoEntries = async (client: Client) => {
+  const repos: Array<Entry> = [];
+  for (let offset: number | null = 0; offset !== null && repos.length < sitemapRepos; ) {
+    const page = await client.repoPages({ limit: Math.min(200, sitemapRepos - repos.length), offset });
+    repos.push(
+      ...page.pages.map(({ owner, name, modified }) => ({
+        path: `/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`,
+        modified,
+      })),
+    );
+    offset = page.nextOffset;
+  }
+  return repos;
+};
+
+const urlset = (origin: string, entries: ReadonlyArray<Entry>) => {
   const url = ({ path, modified }: Entry) =>
     `  <url><loc>${xmlText(`${origin}${path}`)}</loc>${modified === undefined ? "" : `<lastmod>${modified}</lastmod>`}</url>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -55,6 +73,30 @@ ${entries.map(url).join("\n")}
 </urlset>
 `;
 };
+
+// The site's pages, the topic pages most developers are into, most first, then the people list's pages.
+export const pagesSitemap = async (client: Client, origin: string) => {
+  const [topics, people] = await Promise.all([topicEntries(client), personEntries(client)]);
+  return urlset(origin, [...pages.map((path) => ({ path })), ...topics, ...people]);
+};
+
+// The repo pages, a sitemap of their own so the pilot widens without touching the rest.
+export const reposSitemap = async (client: Client, origin: string) => urlset(origin, await repoEntries(client));
+
+// The sitemaps the index lists, by path. Each reads the API, which changes once a night.
+export const sitemaps: Readonly<Record<string, (client: Client, origin: string) => Promise<string>>> = {
+  "/sitemap-pages.xml": pagesSitemap,
+  "/sitemap-repos.xml": reposSitemap,
+};
+
+// /sitemap.xml, which robots.txt names: an index of the sitemaps above.
+export const sitemapIndex = (origin: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${Object.keys(sitemaps)
+  .map((path) => `  <sitemap><loc>${xmlText(`${origin}${path}`)}</loc></sitemap>`)
+  .join("\n")}
+</sitemapindex>
+`;
 
 // The params that open a repo panel, filter a list, or change how it reads. Every page names its own path as canonical
 // without them, so crawling each one costs a fetch and finds nothing new. A search, ?q=, stays crawlable, since a shared

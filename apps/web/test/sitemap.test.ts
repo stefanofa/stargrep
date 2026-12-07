@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Client } from "../src/lib/rpc.ts";
-import { robots, sitemap } from "../src/server/sitemap.ts";
+import { pagesSitemap, reposSitemap, robots, sitemapIndex, sitemapRepos, sitemaps } from "../src/server/sitemap.ts";
 
 // 303 topics rank enough repos: the 300 that the most developers are into make the sitemap, and so does
 // terminal-emulator, whose page answers a common search. effect, with too few ranked repos, never does.
@@ -19,6 +19,14 @@ const people = [
   { login: "gaearon", lastStarredAt: "2026-11-02T12:00:00.000Z" },
 ];
 
+// More indexable repo pages than the sitemap's pilot lists, owner casing as on GitHub.
+const indexable = Array.from({ length: sitemapRepos + 40 }, (_, index) => ({
+  owner: index === 0 ? "expressjs" : `Owner${index}`,
+  name: index === 0 ? "express" : `repo.${index}`,
+  devs: 9000 - index,
+  modified: "2026-12-07T03:00:00.000Z",
+}));
+
 const client = {
   people: async ({ offset = 0, limit = 24 }: { offset?: number; limit?: number }) => {
     const page = people.slice(offset, offset + Math.min(limit, 2));
@@ -30,13 +38,34 @@ const client = {
     const next = offset + topics.length;
     return { topics, total: listed.length, nextOffset: next < listed.length ? next : null };
   },
+  repoPages: async ({ offset = 0, limit = 200 }: { offset?: number; limit?: number }) => {
+    const pages = indexable.slice(offset, offset + limit);
+    const next = offset + pages.length;
+    return { pages, total: indexable.length, nextOffset: next < indexable.length ? next : null };
+  },
 } as unknown as Client;
 
-test("lists the site's pages, the topics the most developers are into, and the people list's pages", async () => {
-  const xml = await sitemap(client, "https://stargrep.com");
-  const urls = [...xml.matchAll(/<url><loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?<\/url>/g)].map(
-    ([, loc, lastmod]) => (lastmod === undefined ? loc : [loc, lastmod]),
+const urlsOf = (xml: string) =>
+  [...xml.matchAll(/<url><loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?<\/url>/g)].map(([, loc, lastmod]) =>
+    lastmod === undefined ? loc : [loc, lastmod],
   );
+
+test("indexes a sitemap of the site's pages and one of the repo pages", async () => {
+  expect(
+    [...sitemapIndex("https://stargrep.com").matchAll(/<sitemap><loc>([^<]+)<\/loc><\/sitemap>/g)].map(
+      ([, loc]) => loc,
+    ),
+  ).toEqual(Object.keys(sitemaps).map((path) => `https://stargrep.com${path}`));
+  const repos = urlsOf(await reposSitemap(client, "https://stargrep.com"));
+  expect(repos.length).toBe(sitemapRepos);
+  expect(repos.slice(0, 2)).toEqual([
+    ["https://stargrep.com/expressjs/express", "2026-12-07T03:00:00.000Z"],
+    ["https://stargrep.com/Owner1/repo.1", "2026-12-07T03:00:00.000Z"],
+  ]);
+});
+
+test("lists the site's pages, the topics the most developers are into, and the people list's pages", async () => {
+  const urls = urlsOf(await pagesSitemap(client, "https://stargrep.com"));
   expect(urls.length).toBe(5 + 301 + 3);
   expect([...urls.slice(0, 8), ...urls.slice(-6)]).toEqual([
     "https://stargrep.com/",
