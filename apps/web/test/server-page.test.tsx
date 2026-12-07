@@ -238,6 +238,38 @@ describe("a stars page from the Worker to the browser", () => {
     expect([shown.stop(), errors]).toEqual([[{ status: "found 1!", results: "mobile-mcp" }], []]);
   }, 60_000);
 
+  test("a person's page paints their newest stars from the server and keeps them while the library loads", async () => {
+    // No other test loads octostars' library, which this process would keep.
+    const page = await renderOnServer("/@octostars");
+    expect(page.status).toBe(200);
+    expect(page.html).toContain(">mobile-mcp</a>");
+    expect(page.html).toContain(">fzf</a>");
+    // A placeholder tile measures itself on a sample repo, whose name a crawler would read as one of the stars.
+    expect(page.html).not.toContain("ratatui");
+
+    using secondPage = holdSecondPage();
+    await hydratePage("/@octostars", page.html);
+    const shown = watchScreen();
+    expect(shown.now().results).toBe("mobile-mcp, fzf");
+    await act(async () => {
+      await loadEngine();
+    });
+    await act(async () => {
+      await secondPage.arrived;
+    });
+    // The library's first page has landed, and the page still shows the same stars.
+    expect(shown.now().results).toBe("mobile-mcp, fzf");
+    await act(async () => {
+      secondPage.release();
+      await getLibrary("octostars", "public", false).whole;
+    });
+    await waitFor(() => expect(shown.now().results).toBe("mobile-mcp, fzf, asciinema"));
+    expect([shown.stop().map(({ results }) => results), errors]).toEqual([
+      ["mobile-mcp, fzf", "mobile-mcp, fzf, asciinema"],
+      [],
+    ]);
+  }, 60_000);
+
   test("an HTML request for a person's page, the demo's included, makes no search and no model call", async () => {
     for (const path of [
       "/octodone?q=a%20sentence%20no%20one%20asked%20before",
@@ -287,6 +319,10 @@ describe("a stars page from the Worker to the browser", () => {
     await waitFor(() => expect(statusText()).toBe("found 1!"));
     await waitFor(() => expect(document.querySelector("[role=dialog] h2")?.textContent).toBe("asciinema"));
     expect(errors).toEqual([]);
+
+    const plain = await renderOnServer("/stefanofa", undefined, { STARGREP_HELD_STARS: "1" });
+    expect(plain.status).toBe(200);
+    expect(plain.html).not.toContain(">mobile-mcp</a>");
   }, 60_000);
 
   test("a visitor's home lights home, and the footer's source link paints its count from the server", async () => {
