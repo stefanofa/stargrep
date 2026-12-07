@@ -1,4 +1,3 @@
-import { loginKey } from "@stargrep/github/login";
 import type { Sort, View } from "@stargrep/ui";
 
 export interface Params {
@@ -42,24 +41,3 @@ export const validateParams = (search: Record<string, unknown>): Params => ({
   ...set("repo", text(search.repo)),
   ...set("error", text(search.error)),
 });
-
-// Single-segment paths the Worker or the router answers before a login page could. These logins live at /@login, which
-// every login also accepts.
-export const reservedLogins: ReadonlyArray<string> = [
-  "api",
-  "assets",
-  "auth",
-  "developers",
-  "following",
-  "health",
-  "icons",
-  "mcp",
-  "people",
-  "privacy",
-  "rpc",
-  "search",
-  "terms",
-  "topics",
-];
-
-export const reservedLogin = (login: string) => reservedLogins.includes(loginKey(login));

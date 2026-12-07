@@ -225,18 +225,19 @@ export function ResultItem({
   );
 }
 
+// A placeholder measures itself on this, and its text stays in the page's HTML, so none of it reads as a real repo.
 const sample: Result = {
-  owner: "ratatui",
-  name: "ratatui",
+  owner: "loading",
+  name: "loading",
   href: "#",
-  reason: "Widgets for charts, gauges, sparklines, and tables. The maintained fork of tui-rs.",
+  reason: "Loading a starred repo: what it does, in a sentence or two, and why someone might star it.",
   matches: [],
-  activity: { state: "alive", label: "pushed 2 days ago" },
-  stars: 16_400,
-  starred: "Mar 14, 2025",
+  activity: { state: "alive", label: "pushed lately" },
+  stars: 10_000,
+  starred: "loading",
   network: [],
-  visual: { kind: "monogram", letters: "ra" },
-  language: "Rust",
+  visual: { kind: "monogram", letters: "lo" },
+  language: "code",
   unread: false,
 };
 

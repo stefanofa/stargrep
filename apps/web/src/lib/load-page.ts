@@ -7,6 +7,7 @@ import {
   accountImage,
   canonicalLinks,
   engineLinks,
+  indexing,
   pagePath,
   previewMeta,
   siteDescription,
@@ -40,7 +41,8 @@ export const loadPage = (
 };
 
 // A stars page is titled by whose stars it shows and what it searches, so tabs, history and link previews tell pages
-// apart. The landing keeps the site's own title and card.
+// apart. The landing keeps the site's own title and card. Search engines get a login's page once it has stars to show,
+// filed under /@login, whatever search or filter its address carries.
 export const pageHead = (
   loaderData: StarsRouteData | undefined,
   { pathname, query }: { readonly pathname: string; readonly query: string | undefined },
@@ -53,17 +55,23 @@ export const pageHead = (
     };
   const path = pagePath(pathname, query);
   const whose = whoseOf(loaderData.audience);
+  const { sync } = loaderData;
+  const empty = sync !== null && (sync.syncedAt === null || sync.enrichment.total === 0);
+  const robots = indexing(loaderData.site, pathname, !empty);
   return {
-    meta: previewMeta(loaderData.site, {
-      title: query ? `"${query}" in ${theirs(whose)} · ${siteTitle}` : `${theirs(whose)} · ${siteTitle}`,
-      description: whose.own ? siteDescription : `Search @${whose.login}'s starred GitHub repos in plain words.`,
-      path,
-      image: accountImage(
-        loaderData.audience.owner.login,
-        loaderData.sync === null ? null : libraryRevision(loaderData.sync),
-        query,
-      ),
-    }),
-    links: [...canonicalLinks(loaderData.site, path), ...engineLinks(loaderData.site)],
+    meta: [
+      ...previewMeta(loaderData.site, {
+        title: query ? `"${query}" in ${theirs(whose)} · ${siteTitle}` : `${theirs(whose)} · ${siteTitle}`,
+        description: whose.own ? siteDescription : `Search @${whose.login}'s starred GitHub repos in plain words.`,
+        path,
+        image: accountImage(
+          loaderData.audience.owner.login,
+          loaderData.sync === null ? null : libraryRevision(loaderData.sync),
+          query,
+        ),
+      }),
+      ...robots.meta,
+    ],
+    links: [...robots.links, ...engineLinks(loaderData.site)],
   };
 };

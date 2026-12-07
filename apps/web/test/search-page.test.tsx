@@ -184,6 +184,7 @@ const setHost = (url: string) =>
   (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL(url);
 
 const { Route: StarsRoute } = await import("../src/routes/{-$login}.tsx");
+const { Route: LoginRoute } = await import("../src/routes/@{$login}.tsx");
 
 const repo = (id: number, owner: string, name: string, description: string, extra: Partial<Repo> = {}): Repo => ({
   id: id as LibraryRepo["id"],
@@ -282,13 +283,14 @@ const mount = (path: string) => {
       discover: "people",
     }),
   });
-  const stars = StarsRoute.update({
-    id: "/{-$login}",
-    path: "/{-$login}",
-    getParentRoute: () => root,
-  } as never) as unknown as AnyRoute;
+  const [home, stars] = [
+    [StarsRoute, "/{-$login}"],
+    [LoginRoute, "/@{$login}"],
+  ].map(([route, path]) =>
+    (route as typeof StarsRoute).update({ id: path, path, getParentRoute: () => root } as never),
+  ) as unknown as [AnyRoute, AnyRoute];
   const router = createRouter({
-    routeTree: root.addChildren([stars]),
+    routeTree: root.addChildren([home, stars]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   render(<RouterProvider router={router} />);
@@ -459,7 +461,7 @@ describe("the search page in each state", () => {
     await waitFor(() => expect(server.triggered).toEqual(["junodev"]));
     cleanup();
     server.status = status({ login: "octodone" });
-    await open("/octodone", "Search @octodone's stars");
+    await open("/@octodone", "Search @octodone's stars");
     await poll();
     expect(server.triggered).toEqual(["junodev"]);
   });
@@ -621,7 +623,7 @@ describe("the search page in each state", () => {
     expect(signIn().className).toContain("max-sm:hidden");
     cleanup();
     server.status = status({ login: "octosync" });
-    await open("/octosync", "Search @octosync's stars");
+    await open("/@octosync", "Search @octosync's stars");
     expect(bar().querySelector("[aria-current]")).toBeNull();
     expect(signIn().className).not.toContain("max-sm:hidden");
   });
@@ -631,7 +633,7 @@ describe("the search page in each state", () => {
     expect(page().getByRole("searchbox").getAttribute("placeholder")).toBe("the rust tui library i starred last year");
     cleanup();
     server.status = status({ login: "octosync" });
-    await open("/octosync", "Search @octosync's stars");
+    await open("/@octosync", "Search @octosync's stars");
     expect(page().getByRole("searchbox").getAttribute("placeholder")).toBe("search @octosync's stars");
   });
 
@@ -829,7 +831,7 @@ describe("the search page in each state", () => {
       if (!created.account) throw answered("ACCOUNT_NOT_SYNCED");
       return [hit(repos()[0] as Repo)];
     };
-    await open("/newcomer?q=terminal", "Search @newcomer's stars");
+    await open("/@newcomer?q=terminal", "Search @newcomer's stars");
     await waitFor(() => expect(server.searches).toEqual(["terminal"]));
     await waitFor(() =>
       expect(page().getByRole("heading", { name: "i haven't read @newcomer's stars yet" })).toBeTruthy(),
@@ -848,7 +850,7 @@ describe("the search page in each state", () => {
   test("someone GitHub doesn't know: the person keeps their handle, and the page says so", async () => {
     server.refusals["nobody-here-x"] = "LOGIN_NOT_FOUND";
     server.status = status({ login: "nobody-here-x", state: "unknown", syncedAt: null, requestedAt: null });
-    await open("/nobody-here-x", "Search @nobody-here-x's stars");
+    await open("/@nobody-here-x", "Search @nobody-here-x's stars");
     await waitFor(() =>
       expect(page().getByRole("heading", { name: "GitHub has no one called @nobody-here-x" })).toBeTruthy(),
     );
@@ -863,7 +865,7 @@ describe("the search page in each state", () => {
   test("a full import line says so calmly and offers to try again", async () => {
     server.refusals.busyline = "SYNC_BUSY";
     server.status = status({ login: "busyline", state: "unknown", syncedAt: null, requestedAt: null });
-    await open("/busyline", "Search @busyline's stars");
+    await open("/@busyline", "Search @busyline's stars");
     await waitFor(() =>
       expect(page().getByRole("heading", { name: "github's line for new imports is full" })).toBeTruthy(),
     );
@@ -873,7 +875,7 @@ describe("the search page in each state", () => {
   test("a network that asked too often is told to wait a few minutes", async () => {
     server.refusals.slowdown = "TOO_MANY_REQUESTS";
     server.status = status({ login: "slowdown", state: "unknown", syncedAt: null, requestedAt: null });
-    await open("/slowdown", "Search @slowdown's stars");
+    await open("/@slowdown", "Search @slowdown's stars");
     await waitFor(() =>
       expect(page().getByRole("heading", { name: "lots of requests from your network" })).toBeTruthy(),
     );
@@ -882,7 +884,7 @@ describe("the search page in each state", () => {
   test("an address the zone turned away is told to wait, not that github is out of reach, and only for a minute", async () => {
     server.refusals.flooded = "zone";
     server.status = status({ login: "flooded", state: "unknown", syncedAt: null, requestedAt: null });
-    await open("/flooded", "Search @flooded's stars");
+    await open("/@flooded", "Search @flooded's stars");
     await waitFor(() =>
       expect(page().getByRole("heading", { name: "lots of requests from your network" })).toBeTruthy(),
     );
@@ -904,7 +906,7 @@ describe("the search page in each state", () => {
     expect(page().getByRole("heading", { name: "get your own page" })).toBeTruthy();
     const example = page().getByRole("link", { name: '"terminal dashboard"' });
     const tile = example.closest("[data-slot=tile]") as HTMLElement;
-    expect(example.getAttribute("href")).toBe("/stefanofa?q=terminal+dashboard");
+    expect(example.getAttribute("href")).toBe("/@stefanofa?q=terminal+dashboard");
     expect(shownAt(tile, "desktop")).toContain("for example, in @stefanofa's 1,234 stars");
     expect(shownAt(tile, "phone")).toContain("for example, in @stefanofa's stars");
     expect(tile.querySelector("h2")?.textContent).toBe('"terminal dashboard" found 2!');
@@ -940,7 +942,7 @@ describe("the search page in each state", () => {
     await user.type(page().getByRole("textbox", { name: "github.com/ username" }), " @octodone ");
     await user.click(within(page().getByRole("form", { name: "Whose stars" })).getByRole("button", { name: "go" }));
     await page().findByRole("searchbox", { name: "Search @octodone's stars" });
-    expect(router.state.location.pathname).toBe("/octodone");
+    expect(router.state.location.pathname).toBe("/@octodone");
     // A person page has the person in place of the landing, so the field leaves with it.
     expect(page().getByRole("heading", { level: 1, name: "@octodone" })).toBeTruthy();
     expect(page().queryByRole("textbox", { name: "github.com/ username" })).toBeNull();
@@ -965,7 +967,7 @@ describe("the search page in each state", () => {
           ? { ...entry, topics: entry.id === 4 ? ["tui"] : ["tui", "terminal"] }
           : { ...entry, topics: ["rust"] },
       );
-      await open("/octodone", "Search @octodone's stars");
+      await open("/@octodone", "Search @octodone's stars");
       const person = page().getByRole("heading", { level: 1, name: "@octodone" }).closest("[data-slot=tile]");
       if (!(person instanceof HTMLElement)) throw new Error("no person tile");
       await waitFor(() =>
@@ -981,7 +983,7 @@ describe("the search page in each state", () => {
       expect(shownAt(person, "desktop")).toContain("mostlytuiterminalrust");
       const tabs = within(page().getByRole("navigation", { name: "@octodone's page" })).getAllByRole("link");
       expect(tabs.map((tab) => [tab.textContent, tab.getAttribute("aria-current"), tab.getAttribute("href")])).toEqual([
-        ["stars6", "page", "/octodone"],
+        ["stars6", "page", "/@octodone"],
         ["taste", null, "/@octodone/taste"],
         ["people", null, "/@octodone/people"],
       ]);
@@ -1012,7 +1014,7 @@ describe("the search page in each state", () => {
     });
     server.signedIn = false;
     server.status = status({ login: "octodone" });
-    await open("/octodone?q=terminal", "Search @octodone's stars");
+    await open("/@octodone?q=terminal", "Search @octodone's stars");
     await user.click(page().getByRole("button", { name: "share" }));
     await waitFor(() => expect(copied).toEqual(["https://stargrep.com/@octodone?q=terminal"]));
     expect(page().getByRole("button", { name: "link copied" })).toBeTruthy();
@@ -1043,11 +1045,11 @@ describe("the search page in each state", () => {
       alike("antfu", []),
       ...["a", "b", "c"].map((login) => alike(login, [])),
     ];
-    await open("/octoask", "Search @octoask's stars");
+    await open("/@octoask", "Search @octoask's stars");
     expect(server.alikeAsked).toEqual([]);
     cleanup();
     server.search = () => [hit(server.repos[0] as Repo)];
-    await open("/octoask?q=rust tui", "Search @octoask's stars");
+    await open("/@octoask?q=rust tui", "Search @octoask's stars");
     const row = (await page().findByRole("heading", { name: "same question in" })).parentElement as HTMLElement;
     expect(
       within(row)
@@ -1092,7 +1094,7 @@ describe("the search page in each state", () => {
       starredTotal: 10,
       enrichment: arriving,
     });
-    await open("/octosync", "Search @octosync's stars");
+    await open("/@octosync", "Search @octosync's stars");
     expect(await page().findByRole("progressbar", { name: "importing @octosync's stars" })).toBeTruthy();
     const person = page().getByRole("heading", { level: 1, name: "@octosync" }).parentElement;
     expect(person?.textContent).toContain("stars arriving");
@@ -1113,7 +1115,7 @@ describe("the search page in each state", () => {
   test("a sync that cannot reach github says so and offers to try again", async () => {
     server.refusals.faraway = "SERVICE_UNAVAILABLE";
     server.status = status({ login: "faraway", state: "unknown", syncedAt: null, requestedAt: null });
-    await open("/faraway", "Search @faraway's stars");
+    await open("/@faraway", "Search @faraway's stars");
     await waitFor(() =>
       expect(page().getByRole("heading", { name: "stargrep couldn't reach GitHub just now" })).toBeTruthy(),
     );
@@ -1126,7 +1128,7 @@ describe("signing in", () => {
     const user = userEvent.setup();
     server.signedIn = false;
     server.status = status({ login: "octosync" });
-    const path = "/octosync?q=terminal&error=access_denied";
+    const path = "/@octosync?q=terminal&error=access_denied";
     history.replaceState(null, "", path);
     await open(path, "Search @octosync's stars");
     using sent = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ url: "https://github.com/login" }));
@@ -1136,7 +1138,7 @@ describe("signing in", () => {
     const [url, init] = sent.mock.calls[0] ?? [];
     expect([url, JSON.parse(String(init?.body))]).toEqual([
       "/auth/sign-in/social",
-      { provider: "github", callbackURL: "/octosync?q=terminal", errorCallbackURL: "/octosync?q=terminal" },
+      { provider: "github", callbackURL: "/@octosync?q=terminal", errorCallbackURL: "/@octosync?q=terminal" },
     ]);
   });
 });
@@ -1192,7 +1194,7 @@ describe("repos near the open one", () => {
     const row = (await panel.findByRole("heading", { name: "also starred by" })).closest("section");
     if (row === null) throw new Error("no also starred by row");
     const faces = ["@karpathy", "@api"].map((name) => within(row).getByRole("link", { name }));
-    expect(faces.map((face) => face.getAttribute("href"))).toEqual(["/karpathy", "/@api"]);
+    expect(faces.map((face) => face.getAttribute("href"))).toEqual(["/@karpathy", "/@api"]);
     expect(within(row).getAllByRole("link")).toHaveLength(2);
     expect(within(row).getByText("+7 more")).toBeDefined();
     // It sits above the link to GitHub, where it shows without scrolling.
@@ -1200,7 +1202,7 @@ describe("repos near the open one", () => {
     expect(row.compareDocumentPosition(github) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await user.click(faces[0] as HTMLElement);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/karpathy"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/@karpathy"));
   });
 
   test("leave the row out when no listed person stars the repo", async () => {

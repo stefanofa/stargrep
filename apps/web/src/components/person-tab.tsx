@@ -4,7 +4,7 @@ import { Link, notFound, useLoaderData, useRouter } from "@tanstack/react-router
 import { type ReactNode, useState } from "react";
 import type { Session } from "../lib/page-data.ts";
 import { mostlyOf } from "../lib/person-stars.ts";
-import { accountImage, canonicalLinks, previewMeta, siteTitle } from "../lib/preview.ts";
+import { accountImage, indexing, previewMeta, siteTitle } from "../lib/preview.ts";
 import { api, type Taste, wireCode } from "../lib/rpc.ts";
 import { lastStarredOn } from "../lib/starred-on.ts";
 import { loginPage } from "../lib/stars-route.ts";
@@ -54,19 +54,25 @@ export const loadTab = async <A,>(
   const state = await readTab(login, answer());
   const named = state.kind === "read" ? state.taste.login : login;
   const path = `/@${named}/${tab}`;
-  const { title, description } = head(named, state.kind === "read" && state.taste.stars > 0 ? state.taste : undefined);
+  const taste = state.kind === "read" && state.taste.stars > 0 ? state.taste : undefined;
+  const { title, description } = head(named, taste);
+  // A tab with no stars to show yet is left out of search engines. A failed read may pass, so it keeps its canonical.
+  const robots = indexing(session.site, path, state.kind === "failed" || taste !== undefined);
   return {
     login: named,
     own: session.viewer !== null && sameLogin(session.viewer.login, login),
     state,
     head: {
-      meta: previewMeta(session.site, {
-        title: `${title} · ${siteTitle}`,
-        description,
-        path,
-        image: accountImage(named, null, undefined),
-      }),
-      links: canonicalLinks(session.site, path),
+      meta: [
+        ...previewMeta(session.site, {
+          title: `${title} · ${siteTitle}`,
+          description,
+          path,
+          image: accountImage(named, null, undefined),
+        }),
+        ...robots.meta,
+      ],
+      links: robots.links,
     },
   };
 };

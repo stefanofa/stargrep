@@ -1,6 +1,6 @@
 import { createFileRoute, lazyRouteComponent, redirect } from "@tanstack/react-router";
 import { Failure } from "../components/problem-page.tsx";
-import { previewMeta, siteTitle } from "../lib/preview.ts";
+import { indexing, previewMeta, siteTitle } from "../lib/preview.ts";
 
 const loadFollowing = () => import("../components/following-page.tsx");
 
@@ -18,7 +18,10 @@ export const Route = createFileRoute("/following/people")({
     return { site: session.site, people: await page.loadFollowedPeople() };
   },
   head: ({ loaderData }) => ({
-    meta: previewMeta(loaderData?.site, { title, description: title, path: "/following/people" }),
+    meta: [
+      ...previewMeta(loaderData?.site, { title, description: title, path: "/following/people" }),
+      ...indexing(loaderData?.site, "/following/people", false).meta,
+    ],
   }),
   // The page carries one viewer's follows in its HTML, so no cache may store it.
   headers: () => ({ "cache-control": "private, no-store" }),

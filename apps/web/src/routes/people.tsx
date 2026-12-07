@@ -5,7 +5,7 @@ import type { PeopleSort } from "../lib/rpc.ts";
 import { topicSearch } from "../lib/topic-path.ts";
 
 const path = "/people";
-const title = `people · ${siteTitle}`;
+const title = `people and the GitHub repos they star · ${siteTitle}`;
 const description = "Pick a developer and search their starred GitHub repos in plain words.";
 const sorts: ReadonlyArray<PeopleSort> = ["most-like-you", "recently-active"];
 const isPeopleSort = (value: unknown): value is PeopleSort => sorts.some((sort) => sort === value);

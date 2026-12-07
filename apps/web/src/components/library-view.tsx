@@ -3,21 +3,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { LibraryEntry } from "../lib/library-collection.ts";
 import { libraryFilter } from "../lib/library-filter.ts";
 import { libraryOrder } from "../lib/order.ts";
+import { libraryPageSize } from "../lib/page-data.ts";
 import { monthOf, toResult } from "../lib/present.ts";
 import type { Params } from "../lib/search-params.ts";
 import type { Arriving } from "../lib/search-state.ts";
 import { starCount } from "../lib/whose.ts";
 
-const pageSize = 48;
-
 const columns = 4;
 
-function MonthHeading({ heading, size, arriving }: { heading: string; size: number; arriving: boolean }) {
+// A month the server's newest stars may count short has no size yet, and holds a placeholder until the library loads.
+function MonthHeading({ heading, size, arriving }: { heading: string; size: number | undefined; arriving: boolean }) {
   return (
     <h2 className="flex items-baseline gap-2.5 pl-1.5">
       <span className="font-display text-2xl font-semibold tracking-snug">{heading}</span>
       <span className="font-sans text-base text-muted-foreground tabular-nums">
-        {starCount(size)}
+        {size === undefined ? <Skeleton className="inline-block h-[0.8em] w-14 align-baseline" /> : starCount(size)}
         {/* Phones leave "so far" to the status line, so the heading keeps one line when the import finishes. */}
         {arriving && <span className="max-sm:hidden"> so far</span>}
       </span>
@@ -47,6 +47,7 @@ export function LibraryPlaceholder({ view }: { view: View }) {
 
 export function LibraryView({
   entries,
+  partial = false,
   at,
   view,
   sort,
@@ -55,6 +56,8 @@ export function LibraryView({
   onOpen,
 }: {
   entries: ReadonlyArray<LibraryEntry>;
+  // The entries are the newest stars alone, so the oldest group painted may hold more than they show.
+  partial?: boolean;
   at: number;
   view: View;
   sort: Sort;
@@ -64,7 +67,7 @@ export function LibraryView({
 }) {
   const language = search.lang;
   const archived = search.archived === true;
-  const [shown, setShown] = useState(pageSize);
+  const [shown, setShown] = useState(libraryPageSize);
   const seen = useRef(new Set<string>());
   const visible = useMemo(
     () => entries.filter(libraryFilter(language, archived, search.starred, search.topic)).toSorted(libraryOrder(sort)),
@@ -93,7 +96,11 @@ export function LibraryView({
         const size = byMonth ? (counts.get(heading)?.length ?? 0) : visible.length;
         return (
           <section key={heading} aria-label={heading} className="flex flex-col gap-gap pt-3">
-            <MonthHeading heading={heading} size={size} arriving={arriving !== undefined} />
+            <MonthHeading
+              heading={heading}
+              size={partial && heading === last ? undefined : size}
+              arriving={arriving !== undefined}
+            />
             <ResultList
               view={view}
               results={members.map((entry) => toResult(entry, at, { search, flagUnread: false }))}
@@ -106,7 +113,12 @@ export function LibraryView({
         );
       })}
       {visible.length > shown && (
-        <Button variant="ghost" size="lg" className="self-center" onClick={() => setShown((count) => count + pageSize)}>
+        <Button
+          variant="ghost"
+          size="lg"
+          className="self-center"
+          onClick={() => setShown((count) => count + libraryPageSize)}
+        >
           show more
         </Button>
       )}

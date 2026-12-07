@@ -114,7 +114,7 @@ describe("coming back from sign-in", () => {
 
   test("applies the follow it came back to apply, drops the nonce, and says so", async () => {
     sessionStorage.setItem(intentKey, JSON.stringify({ nonce: "n-1", logins: ["margaret"] }));
-    history.replaceState(null, "", `/margaret?${intentParam}=n-1`);
+    history.replaceState(null, "", `/@margaret?${intentParam}=n-1`);
     render(<FollowButton login="margaret" signedIn />);
     expect(await screen.findByText("you follow @margaret now. their new stars show in following.")).toBeDefined();
     expect(server.followed).toEqual([["margaret"]]);

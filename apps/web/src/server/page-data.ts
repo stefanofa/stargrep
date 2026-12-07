@@ -11,6 +11,8 @@ import {
   askedPage,
   type FirstAnswer,
   type Hits,
+  libraryPageSize,
+  type Newest,
   type PageData,
   type PageRequest,
   type Session,
@@ -19,7 +21,7 @@ import { liveView, type Semantic } from "../lib/page-view.ts";
 import { now } from "../lib/present.ts";
 import { api, type Client, type LibraryRepo, type PublicConfig, type SyncStatus, type Viewer } from "../lib/rpc.ts";
 import { minimumLength } from "../lib/search-pace.ts";
-import { validateParams } from "../lib/search-params.ts";
+import { type Params, validateParams } from "../lib/search-params.ts";
 import { stageOf } from "../lib/search-state.ts";
 import { allStars, findStar } from "../lib/stars-pages.ts";
 import { storedView } from "../lib/stored-view.ts";
@@ -108,6 +110,21 @@ const sharedAnswer = async (
   return firstView(repos, sync, asking, hits);
 };
 
+// The newest stars a page with no query paints, one page of the library as the browser first shows it.
+const newestStars = async (client: Client, login: string): Promise<Newest> => {
+  const at = now();
+  const { repos, nextCursor } = await client.stars({ login, limit: libraryPageSize });
+  return { at, repos, more: nextCursor !== null };
+};
+
+// A filter or another order shows stars past the newest, so such a page waits for the library.
+const showsNewest = ({ lang, archived, starred, topic, sort }: Params) =>
+  lang === undefined &&
+  archived === undefined &&
+  starred === undefined &&
+  topic === undefined &&
+  (sort ?? "starred") === "starred";
+
 const loadSession = async (): Promise<Session> => {
   const request = getRequest();
   const client = api();
@@ -154,8 +171,11 @@ const loadPage = async ({ login }: PageRequest, { viewer, config, repoStars, sit
     starred: (status) => starredOf(audience, status),
   };
   const answer = (library: SyncStatus) => withinLibraryWait(sharedAnswer(request, config, client, library, asking));
-  const [first, opened] = await Promise.all([
+  const [first, newest, opened] = await Promise.all([
     imported === null || query === "" ? null : answer(imported).catch(() => null),
+    imported === null || query !== "" || !showsNewest(search)
+      ? null
+      : withinLibraryWait(newestStars(client, owner)).catch(() => null),
     imported === null || repo === undefined ? null : withinLibraryWait(findStar(client, owner, repo)).catch(() => null),
   ]);
   const remembered =
@@ -171,6 +191,7 @@ const loadPage = async ({ login }: PageRequest, { viewer, config, repoStars, sit
     config,
     query,
     first,
+    newest,
     sync,
     refusal,
     opened,

@@ -25,6 +25,18 @@ export interface FirstAnswer {
   readonly view: SearchView;
 }
 
+// How many stars the library shows before "show more", and so how many newest stars the server paints.
+export const libraryPageSize = 48;
+
+// The newest stars of a page with no query or filter, which the server paints so the page shows real stars before the
+// library loads.
+export interface Newest {
+  readonly at: number;
+  readonly repos: ReadonlyArray<LibraryRepo>;
+  // Whether the login stars more than these, so the oldest month painted may be counted short.
+  readonly more: boolean;
+}
+
 // Who is looking. Signing in or out reloads the whole page, so this holds across navigations.
 export interface Session {
   readonly viewer: Viewer | null;
@@ -42,6 +54,7 @@ export interface PageData extends Omit<Session, "viewer" | "discover"> {
   readonly audience: Audience;
   readonly query: string;
   readonly first: FirstAnswer | null;
+  readonly newest: Newest | null;
   // What the server learned about the owner's sync, so the first paint already shows an import, or a refusal this
   // browser remembers.
   readonly sync: SyncStatus | null;
