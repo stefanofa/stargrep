@@ -3,6 +3,7 @@ import { allStars } from "../../lib/stars-pages.ts";
 import { topicSearch } from "../../lib/topic-search.ts";
 import { inProcessFor } from "../in-process.ts";
 import type { CardSource } from "./account.ts";
+import type { RepoCardSource } from "./repo.ts";
 import type { TopicCardSource } from "./topic.ts";
 
 const base64 = (bytes: Uint8Array) => {
@@ -44,7 +45,7 @@ const cachedResults = async (
 
 // The card reads the API in this Worker as the page does, as the caller that asked for the image. The answer by meaning
 // comes from the answer cache alone, so an image never pays for model work.
-export const cardSource = (request: Request): CardSource & TopicCardSource => {
+export const cardSource = (request: Request): CardSource & TopicCardSource & RepoCardSource => {
   const client = inProcessFor(request);
   return {
     status: (login) => client.syncStatus({ login }),
@@ -53,6 +54,7 @@ export const cardSource = (request: Request): CardSource & TopicCardSource => {
     cachedResults: (login, query) => cachedResults(request, client, { scope: { kind: "stars", login }, q: query }),
     topic: (topic) => client.topic({ topic }),
     cachedTopicResults: (topic, query) => cachedResults(request, client, topicSearch(topic, query)),
+    repoPage: (owner, name) => client.repoPage({ owner, name }),
     avatar: githubAvatar,
   };
 };

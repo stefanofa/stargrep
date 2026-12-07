@@ -7,8 +7,9 @@ import { isGitHubLogin } from "@stargrep/github/login";
 import layoutWasm from "satori/yoga.wasm?module";
 import { previewImage } from "../../lib/preview.ts";
 import { type CardSource, readAccountCard } from "./account.ts";
-import { AccountCard, TopicCard } from "./card.tsx";
+import { AccountCard, RepoCard, TopicCard } from "./card.tsx";
 import { cardRenderer } from "./render.ts";
+import { type RepoCardSource, readRepoCard } from "./repo.ts";
 import { readTopicCard, type TopicCardSource } from "./topic.ts";
 
 // Vite inlines each font as a data URL, since the Worker can import WebAssembly but no other binary.
@@ -32,7 +33,7 @@ const render = cardRenderer({
 export interface CardRoute {
   readonly cache: Cache;
   readonly waitUntil: (promise: Promise<unknown>) => void;
-  readonly source: CardSource & TopicCardSource;
+  readonly source: CardSource & TopicCardSource & RepoCardSource;
   readonly report: (error: unknown) => void;
 }
 
@@ -40,8 +41,10 @@ export interface CardRoute {
 // changes the page's address for it. Any other card describes whatever Stargrep holds now, so it is kept 10 minutes.
 const keep = { revision: "public, max-age=86400", current: "public, max-age=600" };
 
-// The card an address names: a login's, or a topic's under /og/topics/.
+// The card an address names: a login's, a topic's under /og/topics/, or a repo page's under /og/repos/.
 const cardOf = (pathname: string) => {
+  const repo = pathname.match(/^\/og\/repos\/([^/]+)\/([^/]+)\.png$/);
+  if (repo?.[1] !== undefined && repo[2] !== undefined) return { kind: "repo", owner: repo[1], name: repo[2] } as const;
   const topic = pathname.match(/^\/og\/topics\/([a-z0-9][a-z0-9.+#-]{0,49})\.png$/)?.[1];
   if (topic !== undefined) return { kind: "topic", topic } as const;
   const login = pathname.match(/^\/og\/([^/]+)\.png$/)?.[1];
@@ -65,15 +68,20 @@ const answer = async (request: Request, url: URL, { cache, waitUntil, source, re
   const started = performance.now();
   // A card that cannot be read, such as when the API refuses the caller, falls back to the site's card, uncached.
   const read =
-    card.kind === "topic"
-      ? readTopicCard(source, card.topic, query).then(async (topic) => ({
-          png: await render(<TopicCard card={topic} />),
+    card.kind === "repo"
+      ? readRepoCard(source, card.owner, card.name).then(async (repo) => ({
+          png: await render(<RepoCard card={repo} />),
           revision: null,
         }))
-      : readAccountCard(source, card.login, query).then(async ({ card: account, revision }) => ({
-          png: await render(<AccountCard card={account} />),
-          revision,
-        }));
+      : card.kind === "topic"
+        ? readTopicCard(source, card.topic, query).then(async (topic) => ({
+            png: await render(<TopicCard card={topic} />),
+            revision: null,
+          }))
+        : readAccountCard(source, card.login, query).then(async ({ card: account, revision }) => ({
+            png: await render(<AccountCard card={account} />),
+            revision,
+          }));
   const drawn = await read.catch((error: unknown) => {
     report(error);
     return undefined;

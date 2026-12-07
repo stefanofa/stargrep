@@ -3,7 +3,8 @@ import { previewSize } from "../../lib/preview.ts";
 import { formatCount } from "../../lib/whose.ts";
 import type { AccountCardData, TopMatch } from "./account.ts";
 import { mark, palette } from "./palette.ts";
-import type { CardLogo, TopicCardData } from "./topic.ts";
+import type { RepoCardData } from "./repo.ts";
+import type { CardLogo, TopicCardData, TopicRepoLine } from "./topic.ts";
 
 // Link preview cards, 1200 by 630, laid out as artboard 12 in design/renders/stargrep. Satori lays them out with flexbox,
 // so every box with more than one child says display flex.
@@ -333,13 +334,13 @@ function TopicHeadline({ card }: { card: TopicCardData }) {
   );
 }
 
-// The topic's three most starred core repos, each with how many developers star it.
-function TopRepos({ card }: { card: TopicCardData }) {
+// Three repos, each with how many developers star it: a topic's most starred, or a repo's first alternatives.
+function TopRepos({ top }: { top: ReadonlyArray<TopicRepoLine> }) {
   return (
     <div
       style={{ ...tile, flexDirection: "column", justifyContent: "center", gap: 22, height: 336, padding: "28px 32px" }}
     >
-      {card.top.map((repo) => (
+      {top.map((repo) => (
         <div key={`${repo.owner}/${repo.name}`} style={{ display: "flex", alignItems: "center", gap: 16 }}>
           <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
             <div style={{ ...oneLine, fontFamily: "Fredoka", fontSize: 34, lineHeight: 1.15 }}>{repo.name}</div>
@@ -357,6 +358,16 @@ function TopRepos({ card }: { card: TopicCardData }) {
   );
 }
 
+// The mascot and the wordmark, above the side tile.
+function Brand() {
+  return (
+    <div style={{ ...tile, alignItems: "center", gap: 14, height: 152, padding: "0 36px" }}>
+      <Mascot size={64} />
+      <div style={{ fontFamily: "Fredoka", fontSize: 56, letterSpacing: -0.5 }}>stargrep</div>
+    </div>
+  );
+}
+
 // A topic's card: its name and counts, and its three most starred repos, or the search a shared link carries and its
 // best match.
 export function TopicCard({ card }: { card: TopicCardData }) {
@@ -368,7 +379,7 @@ export function TopicCard({ card }: { card: TopicCardData }) {
         <Wordmark />
       )
     ) : card.top.length > 0 ? (
-      <TopRepos card={card} />
+      <TopRepos top={card.top} />
     ) : (
       <Wordmark />
     );
@@ -378,12 +389,43 @@ export function TopicCard({ card }: { card: TopicCardData }) {
         <TopicHeadline card={card} />
       </ButterTile>
       <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, gap: 20 }}>
-        <div style={{ ...tile, alignItems: "center", gap: 14, height: 152, padding: "0 36px" }}>
-          <Mascot size={64} />
-          <div style={{ fontFamily: "Fredoka", fontSize: 56, letterSpacing: -0.5 }}>stargrep</div>
-        </div>
+        <Brand />
         {side}
         <Address path={`/topics/${card.topic}`} />
+      </div>
+    </div>
+  );
+}
+
+// A repo page's card: the repo's name over how many alternatives developers star, and the three ranked first.
+export function RepoCard({ card }: { card: RepoCardData }) {
+  return (
+    <div style={frame}>
+      <ButterTile>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ ...oneLine, fontSize: 26, fontWeight: 600, color: palette.inkSecondary }}>
+            {`alternatives to ${card.owner}/${card.name}`}
+          </div>
+          <div
+            style={{
+              ...oneLine,
+              fontFamily: "Fredoka",
+              fontSize: topicSize(card.name),
+              lineHeight: 1.05,
+              letterSpacing: -2,
+            }}
+          >
+            {card.name}
+          </div>
+          <div style={{ display: "flex", fontSize: 26, fontWeight: 500, color: palette.inkSecondary }}>
+            {`${formatCount(card.alternatives)} alternatives · ${formatCount(card.devs)} people star it`}
+          </div>
+        </div>
+      </ButterTile>
+      <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, gap: 20 }}>
+        <Brand />
+        {card.top.length > 0 ? <TopRepos top={card.top} /> : <Wordmark />}
+        <Address path={`/${card.owner}/${card.name}`} />
       </div>
     </div>
   );
