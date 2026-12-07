@@ -1018,7 +1018,7 @@ export const router = implementer.router({
     context,
   }): ApiResult<"monthlyPicks", typeof MonthlyPicks.Type> {
     const { userId } = yield* context.viewer;
-    return { optedIn: yield* (yield* Db.Db).monthlyPicks.optedIn(userId) };
+    return yield* (yield* Db.Db).monthlyPicks.read(userId);
   }),
 
   setMonthlyPicks: withServices.setMonthlyPicks.effect(function* ({
@@ -1026,12 +1026,16 @@ export const router = implementer.router({
     context,
   }): ApiResult<"setMonthlyPicks", typeof MonthlyPicks.Type> {
     const { userId } = yield* context.viewer;
-    const changed = yield* (yield* Db.Db).monthlyPicks.set(userId, input.optedIn);
+    const { monthlyPicks } = yield* Db.Db;
+    const changed = yield* monthlyPicks.set(userId, input.optedIn);
     if (changed) {
-      const event = input.optedIn ? Analytics.Event.MonthlyPicksOptedIn() : Analytics.Event.MonthlyPicksOptedOut();
+      const { placement } = input;
+      const event = input.optedIn
+        ? Analytics.Event.MonthlyPicksOptedIn({ placement })
+        : Analytics.Event.MonthlyPicksOptedOut({ placement });
       yield* Analytics.capture(event).pipe(Analytics.withActor(Analytics.Actor.User({ userId })));
     }
-    return { optedIn: input.optedIn };
+    return yield* monthlyPicks.read(userId);
   }),
 
   follow: withServices.follow.effect(function* ({ input, context }): ApiResult<"follow", typeof FollowedOutput.Type> {

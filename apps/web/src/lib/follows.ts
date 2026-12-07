@@ -1,7 +1,7 @@
 import { loginKey } from "@stargrep/github/login";
 import { useEffect, useSyncExternalStore } from "react";
-import { signIn } from "./auth-client.ts";
 import { api, wireCode } from "./rpc.ts";
+import { signInIntent } from "./sign-in-intent.ts";
 import { isoAt, wallNow } from "./wall-clock.ts";
 
 // Whom the signed-in viewer follows, shared by every follow control on the page. It loads once per page load, and
@@ -153,51 +153,20 @@ export const unfollow = (login: string) => {
   );
 };
 
-// A follow a signed-out visitor asked for waits in this tab's sessionStorage under a random single-use nonce, and the
-// sign-in comes back with only the nonce in the address. A link can name a nonce but not plant the intent, so an address
-// alone never changes anyone's follows.
-const intentKey = "stargrep-follow-intent";
-export const intentParam = "follow-intent";
+// A follow a signed-out visitor asked for, carried through sign-in.
+const followIntent = signInIntent("follow", ({ logins }): { readonly logins: ReadonlyArray<string> } | undefined =>
+  Array.isArray(logins)
+    ? { logins: logins.filter((login): login is string => typeof login === "string" && login !== "") }
+    : undefined,
+);
+export const intentParam = followIntent.param;
 
-interface Intent {
-  readonly nonce: string;
-  readonly logins: ReadonlyArray<string>;
-}
+export const signInToFollow = (logins: ReadonlyArray<string>) => followIntent.signIn({ logins });
 
-export const signInToFollow = (logins: ReadonlyArray<string>) => {
-  // @effect-diagnostics-next-line cryptoRandomUUID:off - the browser's own random ID, for a nonce no server sees.
-  const nonce = crypto.randomUUID();
-  try {
-    sessionStorage.setItem(intentKey, JSON.stringify({ nonce, logins } satisfies Intent));
-  } catch {}
-  const url = new URL(location.href);
-  url.searchParams.set(intentParam, nonce);
-  return signIn(`${url.pathname}${url.search}`);
-};
-
-// The intent saved under the nonce, removed whether or not it matches, so it applies at most once.
-const takeIntent = (nonce: string): ReadonlyArray<string> | undefined => {
-  try {
-    const raw = sessionStorage.getItem(intentKey);
-    sessionStorage.removeItem(intentKey);
-    if (raw === null) return undefined;
-    const intent = JSON.parse(raw) as Partial<Intent>;
-    return intent.nonce === nonce && Array.isArray(intent.logins) ? intent.logins : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-// Applies the follow a sign-in came back with, when the address names the nonce this tab saved before it left. The first
-// follow control to mount takes the nonce and the intent, so it applies once. It drops the nonce from the address either
-// way, and answers whom it followed, or nothing.
+// Applies the follow a sign-in came back with. The first follow control to mount takes it, so it applies once, and
+// answers whom it followed, or nothing.
 export const followOnReturn = async (): Promise<ReadonlyArray<string> | undefined> => {
-  const url = new URL(location.href);
-  const nonce = url.searchParams.get(intentParam);
-  if (nonce === null) return undefined;
-  url.searchParams.delete(intentParam);
-  history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
-  const logins = takeIntent(nonce)?.filter((login) => typeof login === "string" && login !== "");
+  const logins = followIntent.take()?.logins;
   if (logins === undefined || logins.length === 0) return undefined;
   const result = await follow(logins.slice(0, 100));
   return result?.following;

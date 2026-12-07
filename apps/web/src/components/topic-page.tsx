@@ -7,6 +7,7 @@ import { topicSearchLimit } from "../lib/topic-search.ts";
 import { type TopicSearch, useTopicSearch } from "../lib/use-topic-search.ts";
 import { ListedPanel, useOpenListed } from "./listed-panel.tsx";
 import { Page } from "./page.tsx";
+import { PicksTile } from "./picks-tile.tsx";
 import { type OpenListed, RepoList } from "./repo-list.tsx";
 import { TopicLinksTile } from "./topic-links-tile.tsx";
 import { TopicTile } from "./topic-tile.tsx";
@@ -109,6 +110,7 @@ function Repos({
 // here star most, and topics nearby. A row opens the repo panel through ?repo=.
 function TopicView({ topic }: { topic: Topic }) {
   const params = useSearch({ from: "/topics/$topic" });
+  const { viewer } = useLoaderData({ from: "__root__" });
   const navigate = useNavigate();
   const [query, setQuery] = useState(params.q ?? "");
   const { search, retry } = useTopicSearch(topic.topic, query);
@@ -137,7 +139,12 @@ function TopicView({ topic }: { topic: Topic }) {
       />
       <div className="grid items-start gap-gap lg:grid-cols-[minmax(0,780fr)_minmax(0,400fr)]">
         <Repos topic={topic.topic} ranked={ranked} search={search} retry={retry} onOpen={onOpen} />
-        {topic.related.length > 0 && <TopicLinksTile heading="related" label="related topics" topics={topic.related} />}
+        <div className="flex min-w-0 flex-col gap-gap empty:hidden">
+          {topic.related.length > 0 && (
+            <TopicLinksTile heading="related" label="related topics" topics={topic.related} />
+          )}
+          <PicksTile signedIn={viewer !== null} />
+        </div>
       </div>
       <ListedPanel listed={[...ranked, ...found]} repo={params.repo} opener={opener} onClose={close} />
     </Page>

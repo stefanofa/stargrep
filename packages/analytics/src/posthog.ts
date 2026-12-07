@@ -58,8 +58,14 @@ const wireException = (thrown: Thrown) => {
 const wireOf = Event.$match({
   SignedUp: () => ({ event: "signed_up", properties: {} }),
   // The person property counts the waitlist as it stands, so an opt-out leaves it.
-  MonthlyPicksOptedIn: () => ({ event: "monthly_picks_opted_in", properties: { $set: { monthly_picks: true } } }),
-  MonthlyPicksOptedOut: () => ({ event: "monthly_picks_opted_out", properties: { $set: { monthly_picks: false } } }),
+  MonthlyPicksOptedIn: ({ placement }) => ({
+    event: "monthly_picks_opted_in",
+    properties: { placement, $set: { monthly_picks: true } },
+  }),
+  MonthlyPicksOptedOut: ({ placement }) => ({
+    event: "monthly_picks_opted_out",
+    properties: { placement, $set: { monthly_picks: false } },
+  }),
   Followed: (event) => ({
     event: "followed",
     properties: { added: event.added, source: event.source, $set: { following: event.following } },

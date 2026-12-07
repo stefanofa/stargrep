@@ -20,13 +20,14 @@ import { follow, useFollows } from "../lib/follows.ts";
 import { useGitHubFollowing } from "../lib/github-following.ts";
 import { plainDetail } from "../lib/plain-detail.ts";
 import { repoVisual } from "../lib/repo-visual.ts";
-import { api, type FeedRepo, type FollowingFeed, type Person } from "../lib/rpc.ts";
+import { api, type FeedRepo, type FollowingFeed, type MonthlyPicks, type Person } from "../lib/rpc.ts";
 import { loginPage } from "../lib/stars-route.ts";
 import { after, isoAt, wallNow } from "../lib/wall-clock.ts";
 import { formatCount, peopleCount, starCount } from "../lib/whose.ts";
 import { textLinkClass } from "./external-text-link.tsx";
 import { FollowPill } from "./follows.tsx";
 import { Page } from "./page.tsx";
+import { PicksSwitch } from "./picks-switch.tsx";
 import { SignInButton } from "./sign-in-button.tsx";
 import { TopicChips } from "./topic-chips.tsx";
 
@@ -41,6 +42,8 @@ export type FollowingData =
       readonly feed: FollowingFeed;
       readonly at: number;
       readonly alike: ReadonlyArray<Person>;
+      // The monthly picks opt-in, or null when it couldn't be read.
+      readonly picks: MonthlyPicks | null;
     }
   | { readonly kind: "failed" };
 
@@ -65,8 +68,14 @@ export const loadFollowing = async (signedIn: boolean): Promise<FollowingData> =
     };
   }
   try {
-    const [feed, alike] = await Promise.all([api().followingFeed(), alikeOf()]);
-    return { kind: "feed", feed, at: wallNow(), alike };
+    const [feed, alike, picks] = await Promise.all([
+      api().followingFeed(),
+      alikeOf(),
+      api()
+        .monthlyPicks()
+        .catch(() => null),
+    ]);
+    return { kind: "feed", feed, at: wallNow(), alike, picks };
   } catch {
     return { kind: "failed" };
   }
@@ -288,7 +297,10 @@ function TopTile({ repo, starrers, at, onOpen }: { repo: FeedRepo; starrers: num
   );
 }
 
-function BusiestTile({ feed, at }: { feed: FollowingFeed; at: number }) {
+// The busiest of your people, and while monthly picks is off, the switch for it at the foot. Turned on, it stays until
+// the page loads again.
+function BusiestTile({ feed, at, picks }: { feed: FollowingFeed; at: number; picks: MonthlyPicks | null }) {
+  const [offered] = useState(picks?.optedIn === false);
   return (
     <Tile className="flex min-w-0 flex-col gap-4 pt-6 pr-5.5 pb-5.5 pl-6 max-sm:hidden lg:flex-1">
       <h2 className="font-display text-[30px] leading-[34px] font-semibold tracking-[-0.01em]">busiest this week</h2>
@@ -317,6 +329,15 @@ function BusiestTile({ feed, at }: { feed: FollowingFeed; at: number }) {
       <Link to="/following/people" className={cn(buttonVariants({ variant: "secondary" }), "mt-auto self-start")}>
         {`all ${formatCount(feed.following)} people`}
       </Link>
+      {offered && (
+        <PicksSwitch
+          placement="following"
+          initial={picks}
+          label="monthly picks by email"
+          what="what your people starred, once a month"
+          className="border-t-[1.5px] border-muted pt-4 font-sans text-meta font-semibold"
+        />
+      )}
     </Tile>
   );
 }
@@ -428,7 +449,17 @@ function Quiet({ feed, at, alike }: { feed: FollowingFeed; at: number; alike: Re
   );
 }
 
-function Feed({ feed, at, alike }: { feed: FollowingFeed; at: number; alike: ReadonlyArray<Person> }) {
+function Feed({
+  feed,
+  at,
+  alike,
+  picks,
+}: {
+  feed: FollowingFeed;
+  at: number;
+  alike: ReadonlyArray<Person>;
+  picks: MonthlyPicks | null;
+}) {
   const [shown, setShown] = useState(step);
   const [open, setOpen] = useState<{ readonly repo: FeedRepo; readonly opener: HTMLElement }>();
   const [panelOpen, setPanelOpen] = useState(false);
@@ -449,7 +480,7 @@ function Feed({ feed, at, alike }: { feed: FollowingFeed; at: number; alike: Rea
       {top !== undefined && feed.top !== null && (
         <div className="flex flex-col gap-gap lg:flex-row">
           <TopTile repo={top} starrers={feed.top.starrers} at={at} onOpen={onOpen} />
-          {feed.busiest.length > 0 && <BusiestTile feed={feed} at={at} />}
+          {feed.busiest.length > 0 && <BusiestTile feed={feed} at={at} picks={picks} />}
         </div>
       )}
       {feed.repos.length === 0 && feed.arriving === 0 && <Quiet feed={feed} at={at} alike={alike} />}
@@ -699,7 +730,7 @@ function SignedIn({ data, login }: { data: Extract<FollowingData, { kind: "feed"
       {feed.following === 0 ? (
         <ColdStart login={login} alike={data.alike} />
       ) : (
-        <Feed feed={feed} at={at} alike={data.alike} />
+        <Feed feed={feed} at={at} alike={data.alike} picks={data.picks} />
       )}
     </>
   );

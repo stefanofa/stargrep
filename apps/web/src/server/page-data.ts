@@ -171,12 +171,13 @@ const loadPage = async ({ login }: PageRequest, { viewer, config, repoStars, sit
     starred: (status) => starredOf(audience, status),
   };
   const answer = (library: SyncStatus) => withinLibraryWait(sharedAnswer(request, config, client, library, asking));
-  const [first, newest, opened] = await Promise.all([
+  const [first, newest, opened, picks] = await Promise.all([
     imported === null || query === "" ? null : answer(imported).catch(() => null),
     imported === null || query !== "" || !showsNewest(search)
       ? null
       : withinLibraryWait(newestStars(client, owner)).catch(() => null),
     imported === null || repo === undefined ? null : withinLibraryWait(findStar(client, owner, repo)).catch(() => null),
+    audience.by === "owner" ? client.monthlyPicks().catch(() => null) : null,
   ]);
   const remembered =
     first === null && (sync === null || sync.state === "unknown") ? rememberedRefusal(cookies, owner) : undefined;
@@ -196,6 +197,7 @@ const loadPage = async ({ login }: PageRequest, { viewer, config, repoStars, sit
     refusal,
     opened,
     view,
+    picks,
   };
 };
 

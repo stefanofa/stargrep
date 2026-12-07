@@ -1270,7 +1270,7 @@ describe("signed-in procedures", () => {
       api.viewer(),
       api.library(),
       api.monthlyPicks(),
-      api.setMonthlyPicks({ optedIn: true }),
+      api.setMonthlyPicks({ optedIn: true, placement: "account" }),
       api.newToYou({ login: "grace" }),
     ]) {
       const error = await failure(call);
@@ -2021,7 +2021,7 @@ it.layer(TestDatabase.layerMemory({ embeddingModel: "test/model" as EmbeddingMod
       const events = Analytics.layerMemory();
       return Effect.gen(function* () {
         yield* (yield* TestDatabase.TestDatabase).query(
-          `insert into "user" (id, name, email) values ($1, 'Ada', 'ada@example.test')`,
+          `insert into "user" (id, name, email, email_verified) values ($1, 'Ada', 'ada@example.test', true)`,
           [ada.userId],
         );
         const real = yield* Effect.context<Db.Db>();
@@ -2033,17 +2033,27 @@ it.layer(TestDatabase.layerMemory({ embeddingModel: "test/model" as EmbeddingMod
         });
         const call = <A>(run: () => Promise<A>) => Effect.promise(run);
 
-        expect(yield* call(() => api.monthlyPicks())).toEqual({ optedIn: false });
-        expect(yield* call(() => api.setMonthlyPicks({ optedIn: true }))).toEqual({ optedIn: true });
-        expect(yield* call(() => api.setMonthlyPicks({ optedIn: true }))).toEqual({ optedIn: true });
-        expect(yield* call(() => api.monthlyPicks())).toEqual({ optedIn: true });
-        expect(yield* call(() => api.setMonthlyPicks({ optedIn: false }))).toEqual({ optedIn: false });
-        expect(yield* call(() => api.monthlyPicks())).toEqual({ optedIn: false });
+        const to = "ada@example.test";
+        expect(yield* call(() => api.monthlyPicks())).toEqual({ optedIn: false, to });
+        expect(yield* call(() => api.setMonthlyPicks({ optedIn: true, placement: "topic" }))).toEqual({
+          optedIn: true,
+          to,
+        });
+        expect(yield* call(() => api.setMonthlyPicks({ optedIn: true, placement: "account" }))).toEqual({
+          optedIn: true,
+          to,
+        });
+        expect(yield* call(() => api.monthlyPicks())).toEqual({ optedIn: true, to });
+        expect(yield* call(() => api.setMonthlyPicks({ optedIn: false, placement: "account" }))).toEqual({
+          optedIn: false,
+          to,
+        });
+        expect(yield* call(() => api.monthlyPicks())).toEqual({ optedIn: false, to });
 
         const user = Analytics.Actor.User({ userId: ada.userId });
         expect(events.captured.map(({ actor, event }) => ({ actor, event }))).toEqual([
-          { actor: user, event: Analytics.Event.MonthlyPicksOptedIn() },
-          { actor: user, event: Analytics.Event.MonthlyPicksOptedOut() },
+          { actor: user, event: Analytics.Event.MonthlyPicksOptedIn({ placement: "topic" }) },
+          { actor: user, event: Analytics.Event.MonthlyPicksOptedOut({ placement: "account" }) },
         ]);
         expect(JSON.stringify(events.captured)).not.toContain("ada@example.test");
       }).pipe(Effect.provide(events.layer));

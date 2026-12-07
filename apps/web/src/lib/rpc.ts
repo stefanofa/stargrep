@@ -33,6 +33,7 @@ export type FollowingFeed = Outputs["followingFeed"];
 export type FeedRepo = FollowingFeed["repos"][number];
 export type FollowedPerson = Outputs["followedPeople"]["people"][number];
 export type GitHubFollowing = Outputs["githubFollowing"];
+export type MonthlyPicks = Outputs["monthlyPicks"];
 export type Client = ContractRouterClient<typeof contract>;
 
 let browser: Client | undefined;

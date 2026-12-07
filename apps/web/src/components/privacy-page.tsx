@@ -13,7 +13,7 @@ export function PrivacyPage() {
         <Link to="/terms" className={textLinkClass}>
           terms
         </Link>
-        . last changed November 18, 2026.
+        . last changed December 7, 2026.
       </p>
       <Section heading="what stargrep processes">
         <p>
@@ -37,7 +37,10 @@ export function PrivacyPage() {
             only to read your email addresses. your token is used only for work you start, such as syncing your own
             stars.
           </li>
-          <li>if you turn on monthly picks, that you opted in and when. nothing is sent yet.</li>
+          <li>
+            if you turn on monthly picks, that you opted in and when. it would go to the email address GitHub gave at
+            sign-in, and nothing is sent yet. turning it off deletes that record.
+          </li>
           <li>rate limit counters for each network, under a keyed hash of its address, never the address itself.</li>
         </Bullets>
       </Section>
@@ -68,8 +71,9 @@ export function PrivacyPage() {
             survey. events go through PostHog's proxy at <Code>tortilla.stargrep.com</Code>.
           </li>
           <li>
-            on the server, stargrep sends counts: imports, searches, sign-ups, model calls, and errors. a search event
-            holds how it was answered, the number of results, and the time it took, never the query.
+            on the server, stargrep sends counts: imports, searches, sign-ups, model calls, and errors, and when you
+            turn monthly picks on or off, where you did it. a search event holds how it was answered, the number of
+            results, and the time it took, never the query.
           </li>
           <li>
             a signed-out visitor shows up in PostHog as a hash of their network's keyed hash, which matches nothing
