@@ -15,6 +15,7 @@ import { Route as PeopleRouteImport } from './routes/people'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as TrendingRouteImport } from './routes/trending'
 import { Route as Char123LoginChar125RouteImport } from './routes/{-$login}'
 import { Route as AtChar123loginChar125PeopleRouteImport } from './routes/@{$login}_.people'
 import { Route as AtChar123loginChar125TasteRouteImport } from './routes/@{$login}_.taste'
@@ -51,6 +52,11 @@ const SearchRoute = SearchRouteImport.update({
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TrendingRoute = TrendingRouteImport.update({
+  id: '/trending',
+  path: '/trending',
   getParentRoute: () => rootRouteImport,
 } as any)
 const Char123LoginChar125Route = Char123LoginChar125RouteImport.update({
@@ -98,6 +104,7 @@ export interface FileRoutesByFullPath {
   '/privacy': typeof PrivacyRoute
   '/search': typeof SearchRoute
   '/terms': typeof TermsRoute
+  '/trending': typeof TrendingRoute
   '/{-$login}': typeof Char123LoginChar125Route
   '/@{$login}/people': typeof AtChar123loginChar125PeopleRoute
   '/@{$login}/taste': typeof AtChar123loginChar125TasteRoute
@@ -113,6 +120,7 @@ export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/search': typeof SearchRoute
   '/terms': typeof TermsRoute
+  '/trending': typeof TrendingRoute
   '/{-$login}': typeof Char123LoginChar125Route
   '/@{$login}/people': typeof AtChar123loginChar125PeopleRoute
   '/@{$login}/taste': typeof AtChar123loginChar125TasteRoute
@@ -129,6 +137,7 @@ export interface FileRoutesById {
   '/privacy': typeof PrivacyRoute
   '/search': typeof SearchRoute
   '/terms': typeof TermsRoute
+  '/trending': typeof TrendingRoute
   '/{-$login}': typeof Char123LoginChar125Route
   '/@{$login}_/people': typeof AtChar123loginChar125PeopleRoute
   '/@{$login}_/taste': typeof AtChar123loginChar125TasteRoute
@@ -146,6 +155,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/search'
     | '/terms'
+    | '/trending'
     | '/{-$login}'
     | '/@{$login}/people'
     | '/@{$login}/taste'
@@ -161,6 +171,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/search'
     | '/terms'
+    | '/trending'
     | '/{-$login}'
     | '/@{$login}/people'
     | '/@{$login}/taste'
@@ -176,6 +187,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/search'
     | '/terms'
+    | '/trending'
     | '/{-$login}'
     | '/@{$login}_/people'
     | '/@{$login}_/taste'
@@ -192,6 +204,7 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   SearchRoute: typeof SearchRoute
   TermsRoute: typeof TermsRoute
+  TrendingRoute: typeof TrendingRoute
   Char123LoginChar125Route: typeof Char123LoginChar125Route
   AtChar123loginChar125PeopleRoute: typeof AtChar123loginChar125PeopleRoute
   AtChar123loginChar125TasteRoute: typeof AtChar123loginChar125TasteRoute
@@ -243,6 +256,13 @@ declare module '@tanstack/react-router' {
       path: '/terms'
       fullPath: '/terms'
       preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/trending': {
+      id: '/trending'
+      path: '/trending'
+      fullPath: '/trending'
+      preLoaderRoute: typeof TrendingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/{-$login}': {
@@ -304,6 +324,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   SearchRoute: SearchRoute,
   TermsRoute: TermsRoute,
+  TrendingRoute: TrendingRoute,
   Char123LoginChar125Route: Char123LoginChar125Route,
   AtChar123loginChar125PeopleRoute: AtChar123loginChar125PeopleRoute,
   AtChar123loginChar125TasteRoute: AtChar123loginChar125TasteRoute,

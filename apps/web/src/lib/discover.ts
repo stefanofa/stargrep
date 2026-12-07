@@ -1,15 +1,16 @@
 import { useSyncExternalStore } from "react";
 
-// Discover's two segments, each on its own address: /people and /topics.
-export type Segment = "people" | "topics";
+// Discover's segments, each on its own address: /people, /topics and /trending.
+export type Segment = "people" | "topics" | "trending";
 
 // The cookie that remembers the segment this browser opened last.
 export const segmentCookie = "stargrep-discover";
 
-const topicsLast = new RegExp(`${segmentCookie}=topics`);
+const remembered = ["topics", "trending"] as const;
 
-// The segment this browser opened last, people until it opens topics.
-export const rememberedSegment = (cookies: string): Segment => (topicsLast.test(cookies) ? "topics" : "people");
+// The segment this browser opened last, people until it opens another.
+export const rememberedSegment = (cookies: string): Segment =>
+  remembered.find((segment) => cookies.includes(`${segmentCookie}=${segment}`)) ?? "people";
 
 const unwatched = () => () => {};
 

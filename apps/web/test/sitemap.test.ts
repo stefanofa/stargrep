@@ -37,11 +37,12 @@ test("lists the site's pages, the topics the most developers are into, and the p
   const urls = [...xml.matchAll(/<url><loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?<\/url>/g)].map(
     ([, loc, lastmod]) => (lastmod === undefined ? loc : [loc, lastmod]),
   );
-  expect(urls.length).toBe(4 + 301 + 3);
-  expect([...urls.slice(0, 7), ...urls.slice(-6)]).toEqual([
+  expect(urls.length).toBe(5 + 301 + 3);
+  expect([...urls.slice(0, 8), ...urls.slice(-6)]).toEqual([
     "https://stargrep.com/",
     "https://stargrep.com/people",
     "https://stargrep.com/topics",
+    "https://stargrep.com/trending",
     "https://stargrep.com/developers",
     "https://stargrep.com/topics/react",
     "https://stargrep.com/topics/c%2B%2B",
@@ -80,6 +81,8 @@ test("points search engines at the sitemap on prod and keeps them off every othe
     ["/@karpathy/taste?months=all", false],
     ["/people?topic=rust", false],
     ["/topics/react?repo=a%2Fb", false],
+    ["/trending", true],
+    ["/trending?period=month", false],
   ] as const)
     expect([path, crawled(path)]).toEqual([path, allowed]);
   expect(robots("https://pr-175.preview.stargrep.com/robots.txt")).toBe("User-agent: *\nDisallow: /\n");

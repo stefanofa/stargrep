@@ -8,7 +8,7 @@ import { indexable } from "./robots.ts";
 export const sitemapRanked = 100;
 export const sitemapTopics = 300;
 
-const pages = ["/", "/people", "/topics", "/developers"];
+const pages = ["/", "/people", "/topics", "/trending", "/developers"];
 
 interface Entry {
   readonly path: string;
@@ -59,7 +59,7 @@ ${entries.map(url).join("\n")}
 // The params that open a repo panel, filter a list, or change how it reads. Every page names its own path as canonical
 // without them, so crawling each one costs a fetch and finds nothing new. A search, ?q=, stays crawlable, since a shared
 // search is how most links reach a person's page, and so does the landing's ?user=.
-const uncrawled = ["repo", "lang", "archived", "starred", "topic", "sort", "view", "months", "error"];
+const uncrawled = ["repo", "lang", "archived", "starred", "topic", "sort", "view", "months", "period", "error"];
 
 // Search engines may read only prod's own host, and find its sitemap here.
 export const robots = (url: string) =>

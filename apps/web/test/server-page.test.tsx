@@ -400,6 +400,8 @@ describe("a stars page from the Worker to the browser", () => {
     const discoverLinks = (html: string) =>
       [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>(?:(?!<\/a>).)*discover<\/a>/g)].map(([, href]) => href);
     expect(discoverLinks((await renderOnServer("/@stefanofa?q=terminal")).html)).toEqual(["/people", "/people"]);
+    const trending = await renderOnServer("/@stefanofa?q=terminal", "stargrep-discover=trending");
+    expect(discoverLinks(trending.html)).toEqual(["/trending", "/trending"]);
     const page = await renderOnServer("/@stefanofa?q=terminal", "stargrep-discover=topics");
     expect(discoverLinks(page.html)).toEqual(["/topics", "/topics"]);
     await hydratePage("/@stefanofa?q=terminal", page.html);

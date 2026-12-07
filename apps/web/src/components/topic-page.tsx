@@ -1,16 +1,14 @@
-import { Button, buttonVariants, Chip, EmptyTile, RepoPanel, SearchTile, Tile } from "@stargrep/ui";
+import { Button, buttonVariants, EmptyTile, SearchTile } from "@stargrep/ui";
 import { Link, useLoaderData, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
-import { useRepoParam } from "../lib/panel-history.ts";
-import { plainDetail } from "../lib/plain-detail.ts";
 import { api, type Topic, type TopicRepo, wireCode } from "../lib/rpc.ts";
 import { rankedOf } from "../lib/topic-intro.ts";
 import { topicSearchLimit } from "../lib/topic-search.ts";
 import { type TopicSearch, useTopicSearch } from "../lib/use-topic-search.ts";
-import { textLinkClass } from "./external-text-link.tsx";
+import { ListedPanel, useOpenListed } from "./listed-panel.tsx";
 import { Page } from "./page.tsx";
-import { type ListedRepo, type OpenListed, RepoList } from "./repo-list.tsx";
-import { TopicChips } from "./topic-chips.tsx";
+import { type OpenListed, RepoList } from "./repo-list.tsx";
+import { TopicLinksTile } from "./topic-links-tile.tsx";
 import { TopicTile } from "./topic-tile.tsx";
 
 export { topicHead } from "../lib/topic-intro.ts";
@@ -107,44 +105,6 @@ function Repos({
   }
 }
 
-const chipPlates = { none: "bg-card", light: "bg-[#ffffff]", dark: "bg-ink" } as const;
-
-function Related({ topic }: { topic: Topic }) {
-  return (
-    <Tile className="flex min-w-0 flex-col gap-3 px-5 pt-5 pb-5 sm:px-6 sm:pt-6 sm:pb-[22px]">
-      <h2 className="font-display text-xl leading-7 font-semibold tracking-snug">related</h2>
-      <nav aria-label="related topics">
-        <ul className="flex flex-wrap gap-2">
-          {topic.related.map(({ topic: name, icon }) => (
-            <li key={name}>
-              <Chip
-                render={<Link to="/topics/$topic" params={{ topic: name }} />}
-                className={`h-[30px] ${icon === null ? "px-3" : "gap-1.5 pr-3 pl-[3px]"}`}
-              >
-                {icon !== null && (
-                  <img
-                    src={icon.url}
-                    alt=""
-                    width={24}
-                    height={24}
-                    loading="lazy"
-                    decoding="async"
-                    className={`size-6 shrink-0 rounded-full object-cover outline-1 -outline-offset-1 outline-image-edge ${chipPlates[icon.plate]}`}
-                  />
-                )}
-                {name}
-              </Chip>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <Link to="/topics" className={`${textLinkClass} self-start font-sans text-meta font-medium`}>
-        all topics →
-      </Link>
-    </Tile>
-  );
-}
-
 // A GitHub topic's page: the topic and the people into it, a search over all of its repos as you type, the repos people
 // here star most, and topics nearby. A row opens the repo panel through ?repo=.
 function TopicView({ topic }: { topic: Topic }) {
@@ -164,18 +124,7 @@ function TopicView({ topic }: { topic: Topic }) {
 
   const ranked = rankedOf(topic);
   const found = search.kind === "found" ? search.results : search.kind === "searching" ? search.earlier : [];
-  const panel = useRepoParam();
-  const [opener, setOpener] = useState<HTMLElement | null>(null);
-  const onOpen: OpenListed = (repo, link) => {
-    setOpener(link);
-    void panel.open(repo);
-  };
-  // The panel keeps the last repo it showed while it slides closed.
-  const [panelRepo, setPanelRepo] = useState(params.repo);
-  if (params.repo !== undefined && params.repo !== panelRepo) setPanelRepo(params.repo);
-  const opened = [...ranked, ...found].find((repo: ListedRepo) => `${repo.owner}/${repo.name}` === panelRepo);
-  // @effect-diagnostics-next-line globalDate:off - topic pages load no Effect, so the panel reads the platform's clock.
-  const [at] = useState(() => Date.now());
+  const { opener, onOpen, close } = useOpenListed();
 
   return (
     <Page here="discover" dock>
@@ -188,17 +137,9 @@ function TopicView({ topic }: { topic: Topic }) {
       />
       <div className="grid items-start gap-gap lg:grid-cols-[minmax(0,780fr)_minmax(0,400fr)]">
         <Repos topic={topic.topic} ranked={ranked} search={search} retry={retry} onOpen={onOpen} />
-        {topic.related.length > 0 && <Related topic={topic} />}
+        {topic.related.length > 0 && <TopicLinksTile heading="related" label="related topics" topics={topic.related} />}
       </div>
-      <RepoPanel
-        repo={opened && plainDetail(opened, "devs" in opened ? opened.stars : null, at)}
-        open={params.repo !== undefined && opened !== undefined}
-        onOpenChange={(next) => {
-          if (!next) panel.close();
-        }}
-        returnFocus={opener}
-        topics={<TopicChips topics={opened?.topics ?? []} />}
-      />
+      <ListedPanel listed={[...ranked, ...found]} repo={params.repo} opener={opener} onClose={close} />
     </Page>
   );
 }
