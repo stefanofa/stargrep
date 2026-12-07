@@ -356,6 +356,9 @@ export const repos = pgTable(
     // The repos GitHub no longer serves, so the topics refresh reads every archived or gone repo from these two indexes
     // instead of a heap page per repo it checks.
     index("repos_gone_idx").on(table.id).where(sql`${table.goneAt} is not null`),
+    // A repo page's address, which GitHub reads without regard to case. Two rows can share a name when a repo was
+    // deleted and another took its name, so the key is not unique.
+    index("repos_name_idx").on(sql`lower(${table.owner})`, sql`lower(${table.name})`),
     check(
       "repos_icon_complete",
       sql`(${table.iconKey} is null) = (${table.iconSource} is null) and (${table.iconKey} is null) = (${table.iconPlate} is null) and (${table.iconKey} is null) = (${table.iconSize} is null)`,
@@ -571,6 +574,57 @@ export const trending = pgTable("trending", {
   repos: jsonb("repos").notNull().default([]),
   topics: jsonb("topics").notNull().default([]),
 });
+
+// The names repos held before a rename, by lowercase "owner/name", so a page asked for under an old name leads to the
+// repo's current one. A trigger on repos writes a row when a repo's owner or name changes.
+export const repoRenames = pgTable("repo_renames", {
+  fullName: text("full_name").primaryKey(),
+  repoId: githubId("repo_id").notNull(),
+  renamedAt: time("renamed_at").notNull(),
+});
+
+// Every repo that may be listed as another's alternative, with the facts the alternatives refresh ranks by, so each
+// batch scans this narrow table instead of the HNSW index and the repos heap. The refresh rewrites it, from repos with
+// a summary, an embedding, enough synced developers and GitHub stars, and a kind that is not a list or the like.
+export const alternativePool = pgTable("alternative_pool", {
+  repoId: githubId("repo_id").primaryKey(),
+  embedding: halfvec("embedding", { dimensions: embeddingDimensions }).notNull(),
+  owner: text("owner").notNull(),
+  name: text("name").notNull(),
+  kinds: knowledgeKind("kinds").array().notNull(),
+  statuses: knowledgeStatus("statuses").array().notNull(),
+  topics: text("topics").array().notNull(),
+  devs: integer("devs").notNull(),
+  stars: integer("stars").notNull(),
+  // The subject origins the repo is for or built with, and the ones it says it is an alternative to.
+  uses: bigint("uses", { mode: "number" }).array().notNull(),
+  claims: bigint("claims", { mode: "number" }).array().notNull(),
+});
+
+// When each repo's alternatives were last ranked, and how many candidates passed every filter, which may be more than
+// the list keeps.
+export const alternativeLists = pgTable("alternative_lists", {
+  repoId: githubId("repo_id").primaryKey(),
+  refreshedAt: time("refreshed_at").notNull(),
+  passing: integer("passing").notNull(),
+});
+
+// A repo's alternatives in rank order, with the reasons a page can show: the kind both hold, the GitHub topics both
+// carry, how many synced developers star both, and whether the alternative says it is one.
+export const alternatives = pgTable(
+  "alternatives",
+  {
+    repoId: githubId("repo_id").notNull(),
+    alternativeId: githubId("alternative_id").notNull(),
+    place: smallint("place").notNull(),
+    distance: doublePrecision("distance").notNull(),
+    sharedDevs: integer("shared_devs").notNull(),
+    sharedKind: knowledgeKind("shared_kind"),
+    sharedTopics: text("shared_topics").array().notNull(),
+    claims: boolean("claims").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.repoId, table.alternativeId] })],
+);
 
 export const follows = pgTable(
   "follows",

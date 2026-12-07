@@ -23,6 +23,7 @@
     "count-stargazers": "bun scripts/count-stargazers.ts",
     "generate": "drizzle-kit generate",
     "migrate": "drizzle-kit migrate",
+    "refresh-alternatives": "bun scripts/refresh-alternatives.ts",
     "refresh-topics": "bun scripts/refresh-topics.ts",
     "typecheck": "effect-tsgo tsc -p ."
   },

@@ -11,6 +11,7 @@ import type { DbQueryFailed } from "./errors.ts";
 import * as NodePostgres from "./node-postgres.ts";
 import * as Postgres from "./postgres.ts";
 import * as Accounts from "./queries/accounts.ts";
+import * as Alternatives from "./queries/alternatives.ts";
 import * as Facets from "./queries/facets.ts";
 import * as Follows from "./queries/follows.ts";
 import * as IconBackfill from "./queries/icon-backfill.ts";
@@ -18,6 +19,7 @@ import * as Knowledge from "./queries/knowledge/index.ts";
 import * as MonthlyPicks from "./queries/monthly-picks.ts";
 import * as People from "./queries/people.ts";
 import * as RateLines from "./queries/rate-lines.ts";
+import * as RepoPages from "./queries/repo-pages.ts";
 import * as Repos from "./queries/repos.ts";
 import * as Search from "./queries/search.ts";
 import * as Settings from "./queries/settings.ts";
@@ -38,6 +40,7 @@ export type {
   StarredCount,
   StarSync,
 } from "./queries/accounts.ts";
+export { alternativeRule, closeness } from "./queries/alternative-rule.ts";
 export type { FacetCount, HeldAtom, MatchingAtoms } from "./queries/facets.ts";
 export type {
   FeedQuery,
@@ -86,6 +89,8 @@ export type {
 export { peopleRule } from "./queries/people.ts";
 export type { Receipt, Reservation, Reserved } from "./queries/rate-lines.ts";
 export { CallerKey, LineKey } from "./queries/rate-lines.ts";
+export type { ListedAlternative, RepoPage } from "./queries/repo-pages.ts";
+export { repoPageRule, verdict } from "./queries/repo-pages.ts";
 export type {
   DueIcon,
   EnrichFailures,
@@ -186,6 +191,8 @@ export class Db extends Context.Service<
     readonly follows: Follows.Queries;
     readonly topics: Topics.Queries;
     readonly trending: Trending.Queries;
+    readonly alternatives: Alternatives.Queries;
+    readonly repoPages: RepoPages.Queries;
   }
 >()("@stargrep/db/db") {}
 
@@ -263,6 +270,8 @@ const layerWith = (options: Options, refreshConnection: Option.Option<Layer.Laye
           follows: yield* Follows.make,
           topics: yield* Topics.make,
           trending: yield* Trending.make,
+          alternatives: yield* Alternatives.make(embeddingModel),
+          repoPages: yield* RepoPages.make,
         });
       }),
     ).pipe(Layer.provide(Digest.layerWebCrypto)),
