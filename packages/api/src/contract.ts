@@ -312,11 +312,23 @@ export const Viewer = Schema.Struct({
   }),
 });
 
+const optedIn = Schema.Boolean.annotate({
+  description: "Whether the signed-in account asked for the monthly picks email of what developers starred.",
+});
+
 export const MonthlyPicks = Schema.Struct({
-  optedIn: Schema.Boolean.annotate({
-    description: "Whether the signed-in account asked for a monthly email of repos picked from its stars.",
+  optedIn,
+  to: Schema.NullOr(Schema.String).annotate({
+    description:
+      "The email address GitHub gave at sign-in, where monthly picks would go. Null when GitHub gave only a noreply or unverified address.",
   }),
 });
+
+export const PicksPlacement = Schema.Literals(["account", "following", "topic"]).annotate({
+  description: "Where the switch was turned: the account row, the following page, or a topic page's sign-in tile.",
+});
+
+export const MonthlyPicksChange = Schema.Struct({ optedIn, placement: PicksPlacement });
 
 export const LibraryRepo = Schema.Struct({
   ...repoFields,
@@ -926,7 +938,7 @@ export const contract = {
       path: "/monthly-picks",
       operationId: "monthlyPicks",
       summary: "Read the monthly picks opt-in",
-      description: "Says whether the signed-in account asked for a monthly email of repos picked from its stars.",
+      description: "Says whether the signed-in account asked for monthly picks, and where they would go.",
     })
     .output(MonthlyPicks),
   setMonthlyPicks: withServices
@@ -939,7 +951,7 @@ export const contract = {
       summary: "Opt in to or out of monthly picks",
       description: "Turns the monthly picks email on or off for the signed-in account. Nothing sends it yet.",
     })
-    .input(MonthlyPicks)
+    .input(MonthlyPicksChange)
     .output(MonthlyPicks),
   follow: withServices
     .errors(Struct.pick(errors, ["UNAUTHORIZED", "TOO_MANY_REQUESTS"]))

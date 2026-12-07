@@ -22,6 +22,8 @@ export type PlanSource = "keyword" | "cache" | "model" | "fallback";
 export type SyncMode = "incremental" | "full";
 // What the answer cache did for a search: served it fresh or stale, missed, or never cached it, such as another login's.
 export type AnswerCache = "hit" | "stale" | "miss" | "none";
+// Where a monthly picks switch was turned: the account row, the following page, or a topic page's sign-in tile.
+export type PicksPlacement = "account" | "following" | "topic";
 
 // One failure in an exception event. type is the error's tag or name, value its message, which Stargrep's errors build
 // from bounded fields.
@@ -35,8 +37,8 @@ export interface Thrown {
 // so no caller can send one.
 export type Event = Data.TaggedEnum<{
   SignedUp: {};
-  MonthlyPicksOptedIn: {};
-  MonthlyPicksOptedOut: {};
+  MonthlyPicksOptedIn: { readonly placement: PicksPlacement };
+  MonthlyPicksOptedOut: { readonly placement: PicksPlacement };
   // Follows a user asked for that added someone, never who.
   Followed: {
     readonly added: number;

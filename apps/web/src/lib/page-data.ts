@@ -3,7 +3,7 @@ import { type Audience, audienceOf } from "./audience.ts";
 import type { Segment } from "./discover.ts";
 import type { Example } from "./example.ts";
 import type { Site } from "./preview.ts";
-import type { LibraryRepo, PublicConfig, SearchResult, SyncStatus, Viewer } from "./rpc.ts";
+import type { LibraryRepo, MonthlyPicks, PublicConfig, SearchResult, SyncStatus, Viewer } from "./rpc.ts";
 import type { Params } from "./search-params.ts";
 import type { SearchView } from "./search-state.ts";
 import type { Refusal } from "./trouble.ts";
@@ -63,6 +63,9 @@ export interface PageData extends Omit<Session, "viewer" | "discover"> {
   readonly opened: LibraryRepo | null;
   // The view this browser picked, so the server paints it.
   readonly view: View | null;
+  // The owner's monthly picks opt-in, for the switch at the end of their own page. Null elsewhere, and when the server
+  // couldn't read it, so the switch reads it in the browser.
+  readonly picks: MonthlyPicks | null;
 }
 
 // A visitor's first look at stargrep, at / signed out: one person's answer to one question, as an example.
