@@ -26,6 +26,7 @@ const counted = (topic: string, icon: TopicCount["icon"]): TopicCount => ({
 
 const nextjs: Topic = {
   ...counted("nextjs", logo),
+  about: null,
   home: null,
   core: [],
   built: [],

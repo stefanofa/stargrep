@@ -36,6 +36,7 @@ interface Seed {
   readonly topics?: ReadonlyArray<string>;
   readonly kinds?: ReadonlyArray<KindId>;
   readonly name?: string;
+  readonly owner?: string;
   readonly archived?: boolean;
 }
 
@@ -46,6 +47,7 @@ const seedRepos = Effect.fn("seedRepos")(function* (seeds: ReadonlyArray<Seed>) 
     yield* db.repos.saveFacts({
       ...facts(seed.id),
       ...(seed.name === undefined ? {} : { name: repoName(seed.name) }),
+      ...(seed.owner === undefined ? {} : { owner: login(seed.owner) }),
       topics: [...(seed.topics ?? [])],
       archived: seed.archived ?? false,
     });
@@ -75,11 +77,11 @@ const star = Effect.fn("star")(function* (id: GitHubAccountId, repos: ReadonlyAr
 });
 
 // An accepted public subject with its label as its key.
-const subjectNamed = Effect.fn("subjectNamed")(function* (label: string) {
+const subjectNamed = Effect.fn("subjectNamed")(function* (label: string, definition: string | null = null) {
   const id = yield* newSubjectId;
   const revision = yield* nextRevision;
   yield* decide("create", {
-    created: [{ id, label, definition: null, status: "accepted" }],
+    created: [{ id, label, definition, status: "accepted" }],
     labelsAdded: [{ key: key(label), subjectId: id, isDefault: true, revision }],
   });
   return id;
@@ -135,7 +137,8 @@ const cases = (test: { readonly effect: it.Tester<Db.Db | TestDatabase.TestDatab
     Effect.gen(function* () {
       const db = yield* Db.Db;
       yield* reset;
-      const nextjs = yield* subjectNamed("Next.js");
+      const about = "Next.js is an open source React front-end development web framework.";
+      const nextjs = yield* subjectNamed("Next.js", about);
       const core = range(1, 32);
       const facetCore = repoId(40);
       const kindBeatsFacet = repoId(57);
@@ -181,7 +184,9 @@ const cases = (test: { readonly effect: it.Tester<Db.Db | TestDatabase.TestDatab
 
       expect(refreshed.listed).toBe(2);
       expect(page.repos).toBe(42);
-      expect(page.ranked).toBe(34);
+      // Its home, named next.js and of a core kind, ranks among its core repos, and shows in the heading only.
+      expect(page.ranked).toBe(35);
+      expect(page.about).toBe(about);
       // Developers 1 to 5 star at least 3 of its core repos, and developer 6 stars one.
       expect(page.devs).toBe(5);
       expect(Option.map(page.home, ({ repo }) => repo.id)).toEqual(Option.some(home));
@@ -191,11 +196,11 @@ const cases = (test: { readonly effect: it.Tester<Db.Db | TestDatabase.TestDatab
       expect(page.related).toEqual([{ topic: "react", repos: 32, ranked: 32, devs: 5, home: null }]);
       expect(page.people.map((person): [string, number, number] => [person.login, person.repos, person.stars])).toEqual(
         [
-          ["dev-4", 32, 33],
-          ["dev-5", 32, 33],
-          ["dev-1", 34, 46],
-          ["dev-2", 34, 46],
-          ["dev-3", 34, 46],
+          ["dev-4", 33, 33],
+          ["dev-5", 33, 33],
+          ["dev-1", 35, 46],
+          ["dev-2", 35, 46],
+          ["dev-3", 35, 46],
         ],
       );
       expect(yield* db.topics.page("astro")).toEqual(Option.none());
@@ -212,7 +217,7 @@ const cases = (test: { readonly effect: it.Tester<Db.Db | TestDatabase.TestDatab
       expect(yield* db.topics.list({ q: "", offset: 0, limit: 10 })).toEqual({
         topics: [
           // A topic's home repo comes with its owner and icon, which may stand for the topic.
-          { topic: "nextjs", repos: 42, ranked: 34, devs: 5, home: { owner: "owner", icon: homeIcon } },
+          { topic: "nextjs", repos: 42, ranked: 35, devs: 5, home: { owner: "owner", icon: homeIcon } },
           { topic: "react", repos: 32, ranked: 32, devs: 5, home: null },
         ],
         total: 2,
@@ -266,7 +271,8 @@ const cases = (test: { readonly effect: it.Tester<Db.Db | TestDatabase.TestDatab
 
       const strict = Option.getOrThrow(yield* db.topics.page("effect"));
       expect(ids(strict.core)).toEqual(faceted);
-      expect(strict.home).toEqual(Option.none());
+      // Its tag gives the repo named effect no role, but its name still makes it the home, as Effect-TS/effect is.
+      expect(Option.map(strict.home, ({ repo }) => repo.id)).toEqual(Option.some(named));
       expect([strict.repos, strict.ranked]).toEqual([51, 20]);
 
       // A topic gets a page at 20 ranked core repos, the excluded one not counted.
@@ -282,6 +288,54 @@ const cases = (test: { readonly effect: it.Tester<Db.Db | TestDatabase.TestDatab
       yield* (yield* TestDatabase.TestDatabase).query("update repos set archived = true where id = $1", [astro[0]]);
       expect((yield* db.topics.refresh()).listed).toBe(1);
       expect(yield* db.topics.page("astro")).toEqual(Option.none());
+    }),
+  );
+
+  test.effect("names as home a repo without the topic's tag once it leads the repos named like the topic", () =>
+    Effect.gen(function* () {
+      const db = yield* Db.Db;
+      yield* reset;
+      const core = range(1, 20);
+      // Two namesakes that tag packer, and hashicorp/packer, which carries no topics.
+      const [namesake, other, real] = [repoId(30), repoId(31), repoId(32)];
+      yield* seedRepos([
+        ...core.map((id) => ({ id, topics: ["packer"], kinds: ["library" as const] })),
+        ...range(40, 10).map((id) => ({ id, topics: ["packer"] })),
+        { id: namesake, name: "packer", owner: "gusztavvargadr", topics: ["packer"], kinds: ["template"] },
+        { id: other, name: "Packer", owner: "nodegui", topics: ["packer", "node"], kinds: ["library"] },
+        { id: real, name: "packer", owner: "hashicorp" },
+      ]);
+      for (const dev of [1, 2, 3]) yield* star(accountId(dev), [...core, namesake, other]);
+      const home = Effect.map(db.topics.page("packer"), (page) =>
+        Option.flatMap(page, ({ home }) => Option.map(home, ({ repo }) => repo.id)),
+      );
+
+      // Namesakes that tie lead nothing, so the topic has no home, and each keeps its own role.
+      yield* db.topics.refresh();
+      expect(yield* home).toEqual(Option.none());
+      expect(ids(Option.getOrThrow(yield* db.topics.page("packer")).core)).toContain(namesake);
+
+      // Enough developers star the untagged repo that its name alone makes it a candidate, and it leads.
+      yield* (yield* TestDatabase.TestDatabase).query(
+        `with devs as (
+           insert into github_accounts (id, type, login)
+           select n, 'user', 'dev-' || n from generate_series(4, 3 + $2::int) as n
+           returning id
+         )
+         insert into stars (account_id, repo_id, starred_at, observed_at, source)
+         select id, $1, now(), now(), 'api' from devs`,
+        [real, Db.topicRule.untaggedHome],
+      );
+      yield* db.topics.refresh();
+      expect(yield* home).toEqual(Option.some(real));
+      const hits = yield* searchHits(
+        hybrid({ scope: { kind: "topic", topic: "packer" }, text: "hashicorp", embedding: null, limit: 50 }),
+      );
+      expect(hits.map(({ repo }): number => repo.id)).toEqual([real]);
+
+      // Another refresh keeps the home and its row.
+      yield* db.topics.refresh();
+      expect(yield* home).toEqual(Option.some(real));
     }),
   );
 

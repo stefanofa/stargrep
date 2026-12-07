@@ -144,6 +144,7 @@ test("a topic's card carries its curated logo on its plate, and a topic without 
           ranked: 5,
           devs: 8,
           icon: null,
+          about: null,
           home: null,
           core: [],
           built: [],

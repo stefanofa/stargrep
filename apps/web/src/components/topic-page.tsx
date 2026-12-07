@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRepoParam } from "../lib/panel-history.ts";
 import { plainDetail } from "../lib/plain-detail.ts";
 import { api, type Topic, type TopicRepo, wireCode } from "../lib/rpc.ts";
+import { rankedOf } from "../lib/topic-intro.ts";
 import { topicSearchLimit } from "../lib/topic-search.ts";
 import { type TopicSearch, useTopicSearch } from "../lib/use-topic-search.ts";
 import { textLinkClass } from "./external-text-link.tsx";
@@ -11,6 +12,8 @@ import { Page } from "./page.tsx";
 import { type ListedRepo, type OpenListed, RepoList } from "./repo-list.tsx";
 import { TopicChips } from "./topic-chips.tsx";
 import { TopicTile } from "./topic-tile.tsx";
+
+export { topicHead } from "../lib/topic-intro.ts";
 
 // What the route finds for a typed topic: its page, the topic another spelling leads to, or nothing.
 export type FoundTopic =
@@ -29,12 +32,6 @@ export const loadTopic = (typed: string): Promise<FoundTopic> =>
         throw error;
       },
     );
-
-const byPeople = (a: TopicRepo, b: TopicRepo) => b.devs - a.devs || (b.stars ?? 0) - (a.stars ?? 0);
-
-// The topic's repos as people here star them, its own repo in its place among them.
-const rankedOf = ({ home, core }: Topic): ReadonlyArray<TopicRepo> =>
-  home === null ? core : [...core, home].toSorted(byPeople);
 
 // The stars page's words for a search that didn't answer, and for a network that asked too often.
 const missed = {

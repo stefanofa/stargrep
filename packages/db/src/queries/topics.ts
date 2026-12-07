@@ -20,6 +20,7 @@ import {
   topics,
 } from "../schema.ts";
 import { Repo, RepoIcon, repoColumns } from "./repos.ts";
+import { type HomeCandidate, pickHomes } from "./topic-home.ts";
 
 // Which topics get a page and what each page keeps. A topic is read once it tags `considered` repos, and gets a page
 // once `gate` of its core repos have `devs` synced developers who star them, the count it ranks by. A synced developer
@@ -36,6 +37,10 @@ export const topicRule = {
   relatedShared: 10,
   people: 6,
   peopleAtLeast: 5,
+  // A repo named like the topic from another org may be its home once as many developers star it as the topic's repo
+  // in this place. A repo that carries no topics is read as a candidate only once this many developers star it.
+  homePlace: 3,
+  untaggedHome: 50,
   // How many topics one statement of the refresh reads.
   chunk: 1000,
 } as const;
@@ -129,6 +134,7 @@ const TopicRow = Schema.Struct({
   repos: Schema.Int,
   ranked: Schema.Int,
   devs: Schema.Int,
+  about: Schema.NullOr(Schema.String),
   home: Schema.NullOr(Schema.Finite),
   core: Schema.Array(Schema.Finite),
   built: Schema.Array(Schema.Finite),
@@ -157,6 +163,8 @@ export interface TopicPage {
   readonly repos: number;
   readonly ranked: number;
   readonly devs: number;
+  // GitHub's own short description of the topic, for the topics GitHub Explore curates.
+  readonly about: string | null;
   readonly home: Option.Option<TopicRepo>;
   readonly core: ReadonlyArray<TopicRepo>;
   readonly built: ReadonlyArray<TopicRepo>;
@@ -246,10 +254,10 @@ const considered = sql`
 // Each named topic's repos and their roles. A topic's subjects are the public accepted subjects whose label key spells
 // it, with dots, spaces, underscores, and hyphens left out, and every subject merged into one of them. Facets that say
 // a repo is for or about one make it core, and built with one makes it built. A tagged repo of a core kind is core and
-// one of an app kind is built, so a kind beats a built-with facet. The subjects' own repo, and any tagged repo named like
-// the topic, may be its home. A strict topic's tags give no role. repo_topics holds only repos GitHub serves that are
-// not archived, and every archived or gone repo is left out, so no other repo is a member. Those come whole from two
-// small partial indexes, because checking each faceted repo's row read about 150k heap pages a statement.
+// one of an app kind is built, so a kind beats a built-with facet. The subjects' own repo is its home. A strict topic's
+// tags give no role. repo_topics holds only repos GitHub serves that are not archived, and every archived or gone repo
+// is left out, so no other repo is a member. Those come whole from two small partial indexes, because checking each
+// faceted repo's row read about 150k heap pages a statement.
 const members = (spelled: ReadonlyArray<Spelling>) => {
   const excluded = Object.entries(topicOverrides.excludes).flatMap(([topic, ids]) =>
     Object.values(ids).map((id) => [topic, id] as const),
@@ -262,8 +270,7 @@ const members = (spelled: ReadonlyArray<Spelling>) => {
     ),
     names as (select distinct topic from spellings),
     tagged as (
-      select s.topic, t.repo_id, t.kinds, t.name_key = regexp_replace(s.topic, '[^a-z0-9]', '', 'g') as named,
-        s.topic = any(${textArray(topicOverrides.strict)}) as strict
+      select s.topic, t.repo_id, t.kinds, s.topic = any(${textArray(topicOverrides.strict)}) as strict
       from spellings s join ${repoTopics} t on t.topic = s.spelling
     ),
     labelled as (
@@ -298,7 +305,7 @@ const members = (spelled: ReadonlyArray<Spelling>) => {
         end::topic_role as role
       from (
         select topic, repo_id, case when strict then '{}' else kinds end as kinds, false as core, false as built,
-          named and not strict as home
+          false as home
         from tagged
         union all
         select topic, repo_id, null, core, built, false from faceted
@@ -326,8 +333,7 @@ const members = (spelled: ReadonlyArray<Spelling>) => {
 };
 
 // The topics with enough ranked core repos get a page, with their most starred core and built repos by synced
-// developers, ties by GitHub stars. Built repos show only when enough rank. Of the repos that may be a topic's home, the
-// one most developers star is, once at least as many as rank a repo.
+// developers, ties by GitHub stars. Built repos show only when enough rank.
 const list = sql`
   with fans as (
     select repo_id, count(*)::int as devs from ${stars}
@@ -358,23 +364,17 @@ const list = sql`
   sized as (
     select m.topic, count(*)::int as repos from ${topicRepos} m join gated g on g.topic = m.topic group by m.topic
   ),
-  homes as (
-    select distinct on (l.topic) l.topic, l.repo_id as home
-    from listed l join gated g on g.topic = l.topic
-    where l.role = 'home'
-    order by l.topic, l.devs desc, l.stars desc, l.repo_id
-  ),
   dropped as (
     delete from ${topics} where topic not in (select topic from gated)
   ),
   kept as (
-    insert into ${topics} (topic, repos, ranked, home, core, built)
-    select g.topic, s.repos, g.ranked, h.home, l.core, l.built
-    from gated g join sized s on s.topic = g.topic join lists l on l.topic = g.topic left join homes h on h.topic = g.topic
+    insert into ${topics} (topic, repos, ranked, core, built)
+    select g.topic, s.repos, g.ranked, l.core, l.built
+    from gated g join sized s on s.topic = g.topic join lists l on l.topic = g.topic
     on conflict (topic) do update set
-      repos = excluded.repos, ranked = excluded.ranked, home = excluded.home, core = excluded.core, built = excluded.built
-    where (topics.repos, topics.ranked, topics.home, topics.core, topics.built)
-      is distinct from (excluded.repos, excluded.ranked, excluded.home, excluded.core, excluded.built)
+      repos = excluded.repos, ranked = excluded.ranked, core = excluded.core, built = excluded.built
+    where (topics.repos, topics.ranked, topics.core, topics.built)
+      is distinct from (excluded.repos, excluded.ranked, excluded.core, excluded.built)
   )
   select count(*)::int as count from gated`;
 
@@ -451,6 +451,89 @@ const countDevs = setEach(
     select topic, count(*)::int as value from fans group by topic`,
 );
 
+// The repos that may be each listed topic's home: its subjects' linked repo, and the repos named like it. Those come
+// from repo_topics for repos with any topic, and from the heap only for the repos enough synced developers star, as
+// hashicorp/packer carries no topics and a cold read of each repo row costs about half a millisecond. Each topic keeps
+// its two most starred, the one that may be its home and the one it must lead, with how many developers star the
+// topic's repo in its home place.
+const homeCandidates = sql`
+  with fans as (
+    select repo_id, count(*)::int as devs from ${stars}
+    where unstarred_at is null group by repo_id having count(*) >= ${topicRule.devs}
+  ),
+  keyed as (select topic, regexp_replace(topic, '[^a-z0-9]', '', 'g') as key from ${topics}),
+  floors as (
+    select t.topic, min(f.devs) as floor
+    from ${topics} t cross join lateral jsonb_array_elements_text(t.core) with ordinality as e (id, place)
+    join fans f on f.repo_id = e.id::bigint
+    where e.place <= ${topicRule.homePlace} group by t.topic
+  ),
+  named as (
+    select k.topic, t.repo_id, false as linked from keyed k join ${repoTopics} t on t.name_key = k.key
+    union
+    select k.topic, r.id, false
+    from fans f join ${repos} r on r.id = f.repo_id
+    join keyed k on k.key = lower(regexp_replace(r.name, '[^a-zA-Z0-9]', '', 'g'))
+    where f.devs >= ${topicRule.untaggedHome} and r.gone_at is null and not r.archived
+    union
+    select m.topic, m.repo_id, true from ${topicRepos} m join ${topics} t on t.topic = m.topic where m.role = 'home'
+  ),
+  ranked as (
+    select n.topic, n.repo_id, bool_or(n.linked) as linked, min(f.devs) as devs, coalesce(min(x.stars), 0) as stars,
+      row_number() over (
+        partition by n.topic order by bool_or(n.linked) desc, min(f.devs) desc, coalesce(min(x.stars), 0) desc, n.repo_id
+      ) as place
+    from named n join fans f on f.repo_id = n.repo_id left join ${repoMetrics} x on x.repo_id = n.repo_id
+    group by n.topic, n.repo_id
+  )
+  select r.topic, r.repo_id::float8 as id, r.linked, r.devs, r.stars::int as stars, coalesce(fl.floor, 0)::int as floor
+  from ranked r left join floors fl on fl.topic = r.topic
+  where r.place <= 2`;
+
+const decodeHomeCandidates = rowsDecoder(
+  Schema.Struct({
+    topic: Schema.String,
+    id: Schema.Finite,
+    linked: Schema.Boolean,
+    devs: Schema.Int,
+    stars: Schema.Int,
+    floor: Schema.Int,
+  }),
+);
+const decodeOwners = rowsDecoder(Schema.Struct({ id: Schema.Finite, owner: Schema.String }));
+
+// Sets each listed topic's home, none for a topic without one, and makes the home a member, so the topic's search
+// reads a home that carries no tag of the topic.
+const writeHomes = (homes: ReadonlyMap<string, number>) => sql`
+  with picked as (
+    select * from unnest(${textArray([...homes.keys()])}, ${sql.param([...homes.values()])}::bigint[]) as p (topic, home)
+  ),
+  joined as (
+    insert into ${topicRepos} (topic, repo_id, role) select topic, home, 'home' from picked
+    on conflict (topic, repo_id) do nothing
+  ),
+  updated as (
+    update ${topics} t set home = p.home
+    from ${topics} l left join picked p on p.topic = l.topic
+    where t.topic = l.topic and t.home is distinct from p.home
+    returning 1
+  )
+  select count(*)::int as count from updated`;
+
+// GitHub's short description of each listed topic, which the GitHub Explore seed gave the accepted subjects that spell
+// it. Of several, the one on the most repos.
+const describe = setEach(
+  "about",
+  sql`null`,
+  sql`
+    select t.topic, (array_agg(s.definition order by s.repo_count desc, s.id))[1] as value
+    from ${topics} t
+    join knowledge_labels l on l.namespace = 'public'
+      and regexp_replace(l.key, '[.\\s_-]', '', 'g') = replace(t.topic, '-', '')
+    join subjects s on s.id = l.subject_id and s.status = 'accepted' and s.definition is not null
+    group by t.topic`,
+);
+
 // Logs how long a step of the refresh took, so a step nearing the long statement limit shows before it fails.
 const step = <A, E, R>(name: string, effect: Effect.Effect<A, E, R>) =>
   Effect.timed(effect).pipe(
@@ -497,6 +580,27 @@ export const make = Effect.gen(function* () {
           ),
         );
 
+  // Picks each listed topic's home from the repos that may be one, and writes it.
+  const findHomes = Effect.gen(function* () {
+    const candidates = yield* withLongTimeout(query("topics.homes", decodeHomeCandidates, homeCandidates));
+    const owners =
+      candidates.length === 0
+        ? []
+        : yield* query(
+            "topics.homes",
+            decodeOwners,
+            sql`select id::float8 as id, owner from ${repos} where id = any(${sql.param(candidates.map(({ id }) => id))}::bigint[])`,
+          );
+    const ownerOf = new Map(owners.map(({ id, owner }) => [id, owner] as const));
+    const homes = pickHomes(
+      candidates.flatMap((candidate): ReadonlyArray<HomeCandidate> => {
+        const owner = ownerOf.get(candidate.id);
+        return owner === undefined ? [] : [{ ...candidate, owner }];
+      }),
+    );
+    return yield* long("topics.homes", writeHomes(homes));
+  });
+
   // The listed page each typed name means, for the names that have one.
   const pages = (typed: ReadonlyArray<string>) =>
     typed.length === 0
@@ -535,6 +639,8 @@ export const make = Effect.gen(function* () {
         ),
       );
       const listed = yield* step("listed", long("topics.list", list));
+      yield* step("homes", findHomes);
+      yield* step("about", long("topics.about", describe));
       yield* step("related", long("topics.related", relate));
       yield* step("people", long("topics.people", findPeople));
       yield* step("devs", long("topics.devs", countDevs));
@@ -546,7 +652,7 @@ export const make = Effect.gen(function* () {
         "topics.page",
         decodeTopicRows,
         sql`
-          select t.topic, t.repos, t.ranked, t.devs, t.home::float8 as home, t.core, t.built,
+          select t.topic, t.repos, t.ranked, t.devs, t.about, t.home::float8 as home, t.core, t.built,
             coalesce((
               select jsonb_agg(
                 jsonb_build_object('topic', o.topic, 'repos', o.repos, 'ranked', o.ranked, 'devs', o.devs,
@@ -583,8 +689,10 @@ export const make = Effect.gen(function* () {
         repos: row.repos,
         ranked: row.ranked,
         devs: row.devs,
+        about: row.about,
         home: Option.fromNullishOr(row.home === null ? undefined : found.get(row.home)),
-        core: pick(row.core),
+        // The home shows in the heading, so the list leaves it out wherever it ranks.
+        core: pick(row.core.filter((id) => id !== row.home)),
         built: pick(row.built),
         related: row.related,
         people: faces,

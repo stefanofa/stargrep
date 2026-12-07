@@ -147,6 +147,7 @@ export type {
   StarTopic,
 } from "./queries/stars.ts";
 export type { Settlement, SyncClaim, SyncRequest } from "./queries/sync-requests.ts";
+export { ownsTopic } from "./queries/topic-home.ts";
 export type {
   Refreshed as TopicsRefreshed,
   TopicCount,
