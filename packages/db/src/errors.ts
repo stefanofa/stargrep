@@ -134,6 +134,8 @@ export const Operation = Schema.Literals([
   "topics.considered",
   "topics.members",
   "topics.list",
+  "topics.homes",
+  "topics.about",
   "topics.related",
   "topics.people",
   "topics.devs",

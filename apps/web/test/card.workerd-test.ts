@@ -22,6 +22,7 @@ const topicPage: Topic = {
   ranked: 1057,
   devs: 1768,
   icon: null,
+  about: null,
   home: null,
   core: [1, 2, 3].map((place) => ({ ...listed, name: `repo-${place}`, devs: 800 - place, stars: 1000 })),
   built: [],

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { bakeTopicLogos } from "../scripts/bake-topic-logos.ts";
 import { logoSvgs } from "./logo-svgs.gen.ts";
-import { ownsTopic, topicIcon } from "./topic-icons.ts";
+import { topicIcon } from "./topic-icons.ts";
 import { topicLogos } from "./topic-logos.gen.ts";
 
 const host = { origin: "https://stargrep.test" };
@@ -29,28 +29,6 @@ describe("topic logos", () => {
 });
 
 describe("topicIcon", () => {
-  test("a home repo speaks for its topic only when the project's own org owns it", () => {
-    const owned = [
-      ["react", "react"],
-      ["golang", "go"],
-      ["rust-lang", "rust"],
-      ["withastro", "astro"],
-      ["vuejs", "vue"],
-      ["getsentry", "sentry"],
-      ["react", "react-native"],
-    ];
-    const others = [
-      ["jenkinsci", "docker"],
-      ["TheAlgorithms", "python"],
-      ["python-websockets", "websockets"],
-      ["golang-jwt", "jwt"],
-      ["bitwarden", "android"],
-      ["TanStack", "ai"],
-    ];
-    expect(owned.filter(([owner, topic]) => !ownsTopic(owner as string, topic as string))).toEqual([]);
-    expect(others.filter(([owner, topic]) => ownsTopic(owner as string, topic as string))).toEqual([]);
-  });
-
   test("a curated logo beats the home repo's icon, and a topic with neither has none", () => {
     expect(topicIcon(host, "docker", { owner: "jenkinsci", icon })?.url).toBe(
       `https://stargrep.test/icons/logos/${topicLogos.docker?.key}`,

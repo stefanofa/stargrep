@@ -44,6 +44,7 @@ const tui: Topic = {
   ranked: 2,
   devs: 30,
   icon: null,
+  about: null,
   home: null,
   core: [repo(1, "ratatui"), repo(2, "tui-textarea")],
   built: [],

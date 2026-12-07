@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { avatarOf } from "../lib/avatar.ts";
 import type { Topic } from "../lib/rpc.ts";
 import { loginPage } from "../lib/stars-route.ts";
+import { topicMix } from "../lib/topic-intro.ts";
 import { topicPath } from "../lib/topic-path.ts";
 import { topicVisual } from "../lib/topic-visual.ts";
 import { formatCount, peopleCount } from "../lib/whose.ts";
@@ -55,8 +56,26 @@ function People({ topic }: { topic: Topic }) {
   );
 }
 
+// What the topic is, in GitHub's words when GitHub curates it, and what the repos people here star most mainly are.
+function Intro({ topic }: { topic: Topic }) {
+  const mix = topicMix(topic);
+  if (topic.about === null && mix === null) return null;
+  return (
+    <div className="flex max-w-[68ch] flex-col gap-1 font-sans text-base text-pretty text-secondary-foreground">
+      {topic.about !== null && (
+        <p>
+          {`${topic.about} `}
+          <ExternalTextLink href={`https://github.com/topics/${topic.topic}`}>from GitHub ↗</ExternalTextLink>
+        </p>
+      )}
+      {mix !== null && <p>{mix}</p>}
+    </div>
+  );
+}
+
 // The topic a page is about: its logo when it has one, its name as the page's heading, its own repo on GitHub, how many
-// repos it holds and how many of them people here star, and share. The people into it close the tile.
+// repos it holds and how many of them people here star, and share. Then what it is, and the people into it close the
+// tile.
 export function TopicTile({ topic, query }: { topic: Topic; query: string | undefined }) {
   const { home } = topic;
   return (
@@ -88,6 +107,7 @@ export function TopicTile({ topic, query }: { topic: Topic; query: string | unde
         </div>
         <ShareButton page={topicShared(topic.topic)} query={query} className="max-sm:size-[42px]" />
       </div>
+      <Intro topic={topic} />
       {topic.people.length > 0 && <People topic={topic} />}
     </Tile>
   );

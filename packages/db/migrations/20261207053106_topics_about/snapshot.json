@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "017115a0-b61c-41de-b778-71a57ddd85f4",
+  "prevIds": [
+    "61a7ad26-5043-4d8e-ba86-4b516d165c33"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "topics",
+        "about"
+      ],
+      "writes": [
+        "s|col|public.topics.about",
+        "n|col|public.topics.about",
+        "e|col|public.topics.about"
+      ],
+      "reads": [
+        "n|tbl|public.topics",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "topics",
+        "name": "about",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

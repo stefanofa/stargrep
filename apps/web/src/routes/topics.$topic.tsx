@@ -21,27 +21,23 @@ export const Route = createFileRoute("/topics/$topic")({
   loader: async ({ params: { topic }, parentMatchPromise }) => {
     const session = (await parentMatchPromise).loaderData;
     if (session === undefined) throw new Error("no session");
-    const found = await (await loadTopic()).loadTopic(topic);
+    const page = await loadTopic();
+    const found = await page.loadTopic(topic);
     if (found.kind === "missing") throw notFound();
     if (found.kind === "elsewhere")
       throw redirect({ to: "/topics/$topic", params: { topic: found.topic }, statusCode: 301 });
-    return { site: session.site, topic: found.topic };
+    // The words for search results come from the topic's chunk, so the entry carries none of them.
+    return { site: session.site, topic: found.topic, head: page.topicHead(found.topic, siteTitle) };
   },
   head: ({ loaderData, match }) => {
     if (loaderData === undefined) return {};
-    const { topic, site } = loaderData;
+    const { topic, site, head } = loaderData;
     const path = `/topics/${topic.topic}`;
     const q = match.search.q;
-    const top = [...(topic.home === null ? [] : [topic.home]), ...topic.core]
-      .slice(0, 3)
-      .map((repo) => `${repo.owner}/${repo.name}`);
-    const description = q
-      ? `Searching ${topic.topic} repos for "${q}" on stargrep.`
-      : `${topic.topic} repos ranked by how many people on stargrep star them, such as ${top.join(", ")}. Search all ${topic.repos.toLocaleString("en")} in plain words.`;
     return {
       meta: previewMeta(site, {
-        title: `${topic.topic} repos developers actually star · ${siteTitle}`,
-        description,
+        title: head.title,
+        description: q ? `Searching ${topic.topic} repos for "${q}" on stargrep.` : head.description,
         path: pagePath(path, q),
         image: topicImage(topic.topic, q),
       }),

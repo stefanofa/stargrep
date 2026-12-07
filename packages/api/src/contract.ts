@@ -634,7 +634,14 @@ const TopicRepo = Schema.Struct({
 export const Topic = Schema.Struct({
   ...topicCountFields,
   topic: TopicName.annotate({ description: "The topic's own spelling, which may differ from the one asked for." }),
-  home: Schema.NullOr(TopicRepo).annotate({ description: "The topic's own repo, such as vercel/next.js for nextjs." }),
+  about: Schema.NullOr(Schema.String).annotate({
+    description:
+      "GitHub's short description of the topic, from GitHub Explore (CC-BY-4.0), or null for a topic GitHub doesn't curate.",
+  }),
+  home: Schema.NullOr(TopicRepo).annotate({
+    description:
+      "The topic's own repo, such as vercel/next.js for nextjs: a repo named like the topic that its project's org owns or that enough developers star to lead the page, or null.",
+  }),
   core: Schema.Array(TopicRepo).annotate({
     description: "Repos for or about the topic, most starred by synced developers first. The home repo is left out.",
   }),

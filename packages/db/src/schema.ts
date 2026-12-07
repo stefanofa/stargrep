@@ -555,6 +555,8 @@ export const topics = pgTable("topics", {
   people: jsonb("people").notNull().default([]),
   // How many synced developers are into it: they star at least a few of its core repos.
   devs: integer("devs").notNull().default(0),
+  // GitHub's short description of the topic, from the GitHub Explore seed, for the topics GitHub curates.
+  about: text("about"),
 });
 
 export const follows = pgTable(

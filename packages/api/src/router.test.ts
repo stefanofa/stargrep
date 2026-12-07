@@ -874,6 +874,7 @@ describe("topics", () => {
     repos: 8145,
     ranked: 1058,
     devs: 1768,
+    about: null,
     home: Option.none(),
     core: [listed],
     built: [],
