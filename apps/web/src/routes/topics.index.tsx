@@ -3,7 +3,7 @@ import { Failure } from "../components/problem-page.tsx";
 import { canonicalLinks, previewMeta, siteTitle } from "../lib/preview.ts";
 
 const path = "/topics";
-const title = `topics · ${siteTitle}`;
+const title = `GitHub topics by what developers star · ${siteTitle}`;
 const description = "GitHub topics ranked by what developers actually star, each searchable in plain words.";
 const loadTopics = () => import("../components/discover-pages.ts");
 

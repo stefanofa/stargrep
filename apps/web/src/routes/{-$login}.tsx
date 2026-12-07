@@ -3,18 +3,16 @@ import { Failure } from "../components/problem-page.tsx";
 import { StarsPage } from "../components/stars-page.tsx";
 import { loadPage, pageHead } from "../lib/load-page.ts";
 import { validateParams } from "../lib/search-params.ts";
-import { guardHome, guardLogin } from "../lib/stars-route.ts";
+import { guardHome, movedLogin } from "../lib/stars-route.ts";
 
-// The landing or the viewer's own stars at /, and anyone's stars at /{login}.
+// The landing or the viewer's own stars at /. /{login} moved to /@{login}.
 export const Route = createFileRoute("/{-$login}")({
   // The page hydrates on the server's HTML without waiting for a route chunk, and lib/engine.ts and lib/landing.ts split
   // their chunks off on their own terms, so the router splits nothing here.
   codeSplitGroupings: [],
   validateSearch: validateParams,
-  beforeLoad: ({ params: { login }, search, location }) => {
-    if (login === undefined) guardHome(location.searchStr);
-    else guardLogin(login, search, location.pathname);
-  },
+  beforeLoad: ({ params: { login }, search, location }) =>
+    login === undefined ? guardHome(location.searchStr) : movedLogin(login, search),
   loader: async ({ params: { login }, parentMatchPromise }) =>
     loadPage({ login }, (await parentMatchPromise).loaderData),
   head: ({ loaderData, match }) => pageHead(loaderData, { pathname: match.pathname, query: match.search.q }),

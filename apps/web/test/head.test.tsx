@@ -48,10 +48,10 @@ const titleOf = (html: string) =>
   html.match(/<title>(.*?)<\/title>/)?.[1]?.replace(/&[^;]+;/g, (entity) => entities[entity] ?? entity);
 
 test("a stars page is titled by whose stars it shows and what it searches", async () => {
-  expect(titleOf(await renderPage("/octo"))).toBe("@octo's stars · stargrep");
-  expect(titleOf(await renderPage("/octo?q=rust%20tui"))).toBe(`"rust tui" in @octo's stars · stargrep`);
-  expect(titleOf(await renderPage("/octo?q="))).toBe("@octo's stars · stargrep");
-  expect(await renderPage("/octo")).toContain(`content="Search @octo&#x27;s starred GitHub repos in plain words."`);
+  expect(titleOf(await renderPage("/@octo"))).toBe("@octo's stars · stargrep");
+  expect(titleOf(await renderPage("/@octo?q=rust%20tui"))).toBe(`"rust tui" in @octo's stars · stargrep`);
+  expect(titleOf(await renderPage("/@octo?q="))).toBe("@octo's stars · stargrep");
+  expect(await renderPage("/@octo")).toContain(`content="Search @octo&#x27;s starred GitHub repos in plain words."`);
 });
 
 const previewOf = (html: string) => {
@@ -67,14 +67,14 @@ const previewOf = (html: string) => {
   };
 };
 
-test("a shared stars page previews with its own title, description, address and image", async () => {
-  const { tags, canonical, count } = previewOf(await renderPage("/octo?q=rust%20tui&sort=stars"));
+test("a shared stars page previews with its own title, description, address and image, and names /@login canonical", async () => {
+  const { tags, canonical, count } = previewOf(await renderPage("/@octo?q=rust%20tui&sort=stars"));
   expect(tags).toEqual({
     "og:type": "website",
     "og:site_name": "stargrep",
     "og:title": `"rust tui" in @octo's stars · stargrep`,
     "og:description": "Search @octo's starred GitHub repos in plain words.",
-    "og:url": "https://stargrep.com/octo?q=rust+tui",
+    "og:url": "https://stargrep.com/@octo?q=rust+tui",
     "og:image": "https://stargrep.com/og/octo.png?q=rust+tui",
     "og:image:type": "image/png",
     "og:image:width": "1200",
@@ -86,7 +86,9 @@ test("a shared stars page previews with its own title, description, address and 
     "twitter:image": "https://stargrep.com/og/octo.png?q=rust+tui",
   });
   expect(count).toBe(Object.keys(tags).length);
-  expect(canonical).toBe("https://stargrep.com/octo?q=rust+tui");
+  expect(canonical).toBe("https://stargrep.com/@octo");
+  const filtered = previewOf(await renderPage("/@octo?lang=Rust&repo=a%2Fb&starred=2026-01&archived=true"));
+  expect(filtered.canonical).toBe("https://stargrep.com/@octo");
 });
 
 test("the home page previews as the site, and a page on a preview host names no canonical address", async () => {
@@ -122,7 +124,7 @@ test("a stars page preloads the engine's chunks with its HTML, and a page withou
       ([, href]) => href,
     );
   try {
-    expect(preloads(await renderPage("/octo"))).toEqual(engine);
+    expect(preloads(await renderPage("/@octo"))).toEqual(engine);
     // The landing renders in the engine too.
     expect(preloads(await renderPage("/"))).toEqual(engine);
     expect(preloads(await renderPage("/not.a.login"))).toEqual([]);
@@ -147,7 +149,7 @@ test("a page that fails says so without its error, and offers a reload", async (
     throw new Error("secret detail from the loader");
   };
   try {
-    const html = await renderPage("/octo");
+    const html = await renderPage("/@octo");
     expect(html).toContain("stargrep tripped");
     expect(html).toContain(">reload</button>");
     expect(html).not.toContain("secret detail");
@@ -158,7 +160,7 @@ test("a page that fails says so without its error, and offers a reload", async (
 });
 
 test("every page's footer links the source, the API and MCP, privacy, and terms", async () => {
-  for (const path of ["/octo", "/privacy", "/terms", "/not..valid"]) {
+  for (const path of ["/@octo", "/privacy", "/terms", "/not..valid"]) {
     const footer = (await renderPage(path)).split("<footer")[1]?.split("</footer>")[0] ?? "";
     const links = [...footer.matchAll(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map(([, href, inner]) => [
       inner?.replace(/<[^>]*>/g, ""),
@@ -191,8 +193,8 @@ test("/terms is the terms page, and a GitHub user called terms keeps a page at /
 test("/people is the people page with its own preview, and a GitHub user called people keeps /@people", async () => {
   const people = await renderPage("/people");
   const { tags, canonical } = previewOf(people);
-  expect(titleOf(people)).toBe("people · stargrep");
-  expect(tags["og:title"]).toBe("people · stargrep");
+  expect(titleOf(people)).toBe("people and the GitHub repos they star · stargrep");
+  expect(tags["og:title"]).toBe("people and the GitHub repos they star · stargrep");
   expect(tags["og:description"]).toBe("Pick a developer and search their starred GitHub repos in plain words.");
   expect(tags["og:url"]).toBe("https://stargrep.com/people");
   expect(canonical).toBe("https://stargrep.com/people");

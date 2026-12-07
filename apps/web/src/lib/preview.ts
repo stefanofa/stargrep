@@ -82,5 +82,13 @@ export const pagePath = (pathname: string, query: string | undefined) =>
 export const canonicalLinks = (site: Site | undefined, path: string) =>
   site?.indexable ? [{ rel: "canonical", href: `${site.origin}${path}` }] : [];
 
+// How search engines should file a page. Indexed, it names its own path as canonical, whatever search, filter, sort or
+// open repo its address carries. A page with nothing to find yet, or one for signed-in viewers, asks to be left out
+// instead, and names no canonical, since the two would contradict each other.
+export const indexing = (site: Site | undefined, path: string, indexed: boolean) =>
+  indexed
+    ? { meta: [], links: canonicalLinks(site, path) }
+    : { meta: [{ name: "robots", content: "noindex" }], links: [] };
+
 export const engineLinks = (site: Site | undefined) =>
   (site?.engine ?? []).map((href) => ({ rel: "modulepreload", href }));
