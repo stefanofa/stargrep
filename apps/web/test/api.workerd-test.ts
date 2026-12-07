@@ -178,7 +178,7 @@ describe("when the services cannot start", () => {
     const down = await send("/api/search", post({ scope: { kind: "stars", login: "ada" }, q: "dashboards" }));
     expect([down.status, down.body.code]).toEqual([503, "SERVICE_UNAVAILABLE"]);
     expect(down.body.data.traceId).toEqual(traceId);
-    expect((await send("/mcp", mcpCall("tools/list", {}))).body.result.tools).toHaveLength(15);
+    expect((await send("/mcp", mcpCall("tools/list", {}))).body.result.tools).toHaveLength(16);
   });
 });
 
@@ -269,7 +269,7 @@ describe("when the database is unreachable", () => {
       data: { traceId },
     });
 
-    expect((await send("/mcp", mcpCall("tools/list", {}))).body.result.tools).toHaveLength(15);
+    expect((await send("/mcp", mcpCall("tools/list", {}))).body.result.tools).toHaveLength(16);
     expect(JSON.stringify([viaRest, viaRpc, viaMcp])).not.toContain("postgres://");
   });
 });
@@ -305,6 +305,7 @@ describe("mcp", () => {
       "taste",
       "topic",
       "topicPages",
+      "trending",
       "triggerSync",
     ]);
     const searchTool = tools.find((each: { name: string }) => each.name === "search");
@@ -505,6 +506,7 @@ describe("getRepo and the spec", () => {
       "/topics",
       "/topics/pages",
       "/topics/{topic}",
+      "/trending",
     ]);
     expect(text).not.toMatch(/Infinity|NaN/);
     expect(JSON.parse(text).security).toEqual([]);

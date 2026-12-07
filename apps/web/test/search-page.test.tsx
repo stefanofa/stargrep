@@ -93,6 +93,9 @@ const api = (): Client => ({
   topic: async () => {
     throw new Error("Unexpected topic call");
   },
+  trending: async () => {
+    throw new Error("Unexpected trending call");
+  },
   topicPages: async ({ topics }: { topics: ReadonlyArray<string> }) => {
     server.topicsAsked.push(...topics);
     return { pages: topics.filter((topic) => topic === "tui").map((topic) => ({ topic, page: topic })) };

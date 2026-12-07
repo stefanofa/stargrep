@@ -664,6 +664,36 @@ export const Topic = Schema.Struct({
   }),
 });
 
+export const TrendingPeriod = Schema.Literals(["week", "month"]).annotate({
+  description: "week counts the last 7 days, month the last 30.",
+});
+
+export const TrendingInput = Schema.Struct({
+  period: TrendingPeriod.pipe(Schema.withDecodingDefaultKey(Effect.succeed("week" as const))),
+});
+
+export const Trending = Schema.Struct({
+  period: TrendingPeriod,
+  since: Schema.NullOr(Timestamp).annotate({
+    description: "Where the period starts, or null before the nightly refresh first counted it.",
+  }),
+  until: Schema.NullOr(Timestamp).annotate({ description: "When the nightly refresh counted the period." }),
+  repos: Schema.Array(
+    Schema.Struct({
+      ...TopicRepo.fields,
+      devs: Schema.Int.annotate({
+        description: "How many of the developers Stargrep synced starred the repo in the period.",
+      }),
+    }),
+  ).annotate({
+    description:
+      "The repos the most synced developers starred in the period, most first, each starred by at least 3 of them in a week or 5 in a month. Archived and deleted repos are left out.",
+  }),
+  topics: Schema.Array(Schema.Struct(topicCountFields)).annotate({
+    description: "Topics with a page that the most of those repos carry, most first.",
+  }),
+});
+
 export const maxTopicPages = 50;
 
 export const TopicPagesInput = Schema.Struct({
@@ -1111,6 +1141,19 @@ export const contract = {
     .meta(mcp.tool({ annotations: { readOnlyHint: true } }))
     .input(TopicInput)
     .output(Topic),
+  trending: withServices
+    .errors(Struct.pick(errors, ["TOO_MANY_REQUESTS"]))
+    .route({
+      method: "GET",
+      path: "/trending",
+      operationId: "trending",
+      summary: "Read what developers starred lately",
+      description:
+        "Returns the repos the developers Stargrep synced starred most in the last week or month, with how many of them did, and the topics those repos share.",
+    })
+    .meta(mcp.tool({ annotations: { readOnlyHint: true } }))
+    .input(TrendingInput)
+    .output(Trending),
   // The topics go in the body, as lookupFacets's name does, since a repo can carry 20.
   topicPages: withServices
     .errors(Struct.pick(errors, ["TOO_MANY_REQUESTS"]))

@@ -69,6 +69,8 @@ import {
   type TopicPages,
   Topics,
   type TopicsInput,
+  Trending,
+  type TrendingInput,
   type Unfollowed,
   type Viewer as WireViewer,
 } from "./contract.ts";
@@ -609,6 +611,31 @@ const topicPage = Effect.fnUntraced(function* (input: typeof TopicInput.Type) {
   };
 });
 
+// A period's row changes once a night, so an answer keeps for an hour, and serves for a day while a refresh runs.
+const trendingAnswers: AnswerPolicy<typeof Trending.Encoded> = {
+  procedure: "trending",
+  json: Schema.fromJsonString(Schema.toEncoded(Trending)),
+  fresh: Duration.hours(1),
+  stale: Duration.days(1),
+  keep: () => true,
+  refused: refusesRequest,
+};
+
+const trending = Effect.fnUntraced(function* (input: typeof TrendingInput.Type) {
+  const page = yield* (yield* Db.Db).trending.page(input.period);
+  const icons = yield* IconHost;
+  return Option.match(page, {
+    onNone: () => ({ period: input.period, since: null, until: null, repos: [], topics: [] }),
+    onSome: ({ since, until, repos, topics }) => ({
+      period: input.period,
+      since: iso(since),
+      until: iso(until),
+      repos: repos.map((listed) => ({ ...repoBase(listed.repo, icons), devs: listed.devs, stars: listed.stars })),
+      topics: topics.map((count) => topicCount(count, icons)),
+    }),
+  });
+});
+
 // Follows are the signed-in account's own, so every read below names it as the follower and no input names another.
 // Each follow or unfollow takes a turn in the account's line.
 const followTurn = Effect.fnUntraced(function* (account: Db.Account) {
@@ -807,6 +834,10 @@ const topicsCache = answerCache(topicsAnswers, (input: typeof TopicsInput.Type, 
 
 const topicCache = answerCache(topicAnswers, (input: typeof TopicInput.Type, _context: ApiContext) =>
   Option.some(`topic/${input.topic}`),
+);
+
+const trendingCache = answerCache(trendingAnswers, (input: typeof TrendingInput.Type, _context: ApiContext) =>
+  Option.some(`trending/${input.period}`),
 );
 
 const similarResponse = middlewareGen<AnswerContext>(function* ({ context, next }) {
@@ -1066,6 +1097,15 @@ export const router = implementer.router({
     .use(admission("search"))
     .effect(function* ({ input }): ApiResult<"topic", typeof Topic.Type> {
       return yield* topicPage(input);
+    }),
+
+  trending: os.trending
+    .use(similarResponse)
+    .use(trendingCache)
+    .use(Services.services)
+    .use(admission("search"))
+    .effect(function* ({ input }): ApiResult<"trending", typeof Trending.Type> {
+      return yield* trending(input);
     }),
 
   topicPages: withServices.topicPages.use(admission("search")).effect(function* ({

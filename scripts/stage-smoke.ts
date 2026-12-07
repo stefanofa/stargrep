@@ -233,6 +233,7 @@ const web = Effect.gen(function* () {
         "listTopics",
         "topic",
         "topicPages",
+        "trending",
       ].every((name) => toolList.includes(`"name":"${name}"`)),
       { status: tools.status },
     ),
