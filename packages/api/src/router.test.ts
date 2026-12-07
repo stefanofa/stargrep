@@ -76,6 +76,7 @@ interface Fakes {
   readonly newToYou?: Db.Db["Service"]["stars"]["newToYou"];
   readonly people?: Partial<Db.Db["Service"]["people"]>;
   readonly topics?: Partial<Db.Db["Service"]["topics"]>;
+  readonly repoPages?: Partial<Db.Db["Service"]["repoPages"]>;
   // The account a signed-in user claimed, ada's by default.
   readonly claimed?: Db.Account;
 }
@@ -174,6 +175,7 @@ const services = (fakes: Fakes): Context.Context<ApiServices> => {
     ...(fakes.similar === undefined ? {} : { similar: fakes.similar }),
     ...(fakes.people === undefined ? {} : { people: fakes.people }),
     ...(fakes.topics === undefined ? {} : { topics: fakes.topics }),
+    ...(fakes.repoPages === undefined ? {} : { repoPages: fakes.repoPages }),
   });
   const requests =
     fakes.requests ??
@@ -997,6 +999,129 @@ describe("topics", () => {
     expect((await failure(api.search({ scope: { kind: "topic", topic: "astro" }, q: "auth" }))).code).toBe(
       "TOPIC_NOT_FOUND",
     );
+  });
+});
+
+describe("repo pages", () => {
+  const koa = repoRow(RepoId.make(43), { owner: Login.make("koajs"), name: RepoName.make("koa"), kind: "framework" });
+  const hono = repoRow(RepoId.make(45), {
+    owner: Login.make("honojs"),
+    name: RepoName.make("hono"),
+    kind: "framework",
+  });
+  const listed = (alternative: Db.Repo, mutual: boolean): Db.ListedAlternative => ({
+    repo: alternative,
+    devs: 560,
+    stars: 35_000,
+    distance: 0.2,
+    sharedDevs: 292,
+    sharedKind: "framework",
+    sharedTopics: ["http"],
+    claims: false,
+    mutual,
+  });
+  const page: Db.RepoPage = {
+    repo: { ...repo, topics: ["tui", "rust", "my-dotfiles"] },
+    devs: 775,
+    stars: 16_400,
+    gone: false,
+    list: Option.some({ refreshedAt: pushedAt, passing: 12 }),
+    alternatives: [listed(hono, false), listed(koa, true)],
+    stargazers: [{ login: Login.make("theo"), avatarUrl: null, listed: true }],
+    people: [{ login: Login.make("theo"), avatarUrl: null, repos: 4 }],
+  };
+  const held: ReadonlyArray<Db.HeldAtom> = [
+    { atom: "kind:library", label: "library", listed: true, repoId: null },
+    { atom: "for:subject:12", label: "dashboards", listed: true, repoId: null },
+    { atom: "about:subject:13", label: "terminal user interfaces", listed: true, repoId: null },
+    { atom: "trait:subject:14", label: "one repo's own word", listed: false, repoId: null },
+    { atom: "with:subject:15", label: "crossterm", listed: true, repoId: null },
+  ];
+  const fakes = (asked: Array<string>): Fakes => ({
+    repoPages: {
+      resolve: (owner, name) =>
+        Effect.sync(() => {
+          asked.push(`${owner}/${name}`);
+          return owner.toLowerCase() === "ratatui" && ["ratatui", "tui-rs"].includes(name.toLowerCase())
+            ? Option.some({ id: repo.id, owner: repo.owner, name: repo.name, renamed: name === "tui-rs" })
+            : Option.none();
+        }),
+      page: (id) => Effect.succeed(id === repo.id ? Option.some(page) : Option.none()),
+      list: ({ offset, limit }) =>
+        Effect.succeed({
+          pages: [{ owner: repo.owner, name: repo.name, devs: 775, refreshedAt: pushedAt }].slice(
+            offset,
+            offset + limit,
+          ),
+          total: 2,
+        }),
+    },
+    facets: { held: () => Effect.succeed(new Map([[repo.id, held]])) },
+    topics: {
+      pages: (topics) =>
+        Effect.succeed(topics.flatMap((topic) => (topic === "tui" ? [{ topic, page: "terminal" }] : []))),
+    },
+  });
+
+  test("answers a repo under any case or a former name with its current name, alternatives, and verdict", async () => {
+    const { api } = client(fakes([]));
+    const answer = await api.repoPage({ owner: "Ratatui", name: "tui-rs" });
+    expect({
+      name: [answer.repo.owner, answer.repo.name, answer.renamed, answer.state],
+      uses: answer.uses.map(({ label }) => label),
+      alternatives: answer.alternatives.map(({ name, reasons, mutual }) => [name, reasons.closeness, mutual]),
+      comparedWith: answer.comparedWith.map(({ name }) => name),
+      topics: answer.topics,
+      index: answer.index,
+      refreshedAt: answer.refreshedAt,
+    }).toEqual({
+      name: ["ratatui", "ratatui", true, "live"],
+      uses: ["dashboards", "terminal user interfaces"],
+      alternatives: [
+        ["hono", "near", false],
+        ["koa", "near", true],
+      ],
+      comparedWith: ["koa"],
+      topics: [
+        { topic: "tui", page: "terminal" },
+        { topic: "rust", page: null },
+        { topic: "my-dotfiles", page: null },
+      ],
+      index: { indexable: true, alternatives: 12, weaknesses: [] },
+      refreshedAt: "2026-10-01T08:00:00.000Z",
+    });
+  });
+
+  test("keeps an answer for the next asker of the same address in any case", async () => {
+    const asked: Array<string> = [];
+    const memory = AnswerCache.memory();
+    const ask = async (owner: string, name: string) => {
+      const resHeaders = new Headers();
+      const context: ApiContext = {
+        ...contextFor("rest", Effect.succeed(services(fakes(asked)))),
+        answerCache: memory.cache,
+        resHeaders,
+      };
+      await createRouterClient(router, { context }).repoPage({ owner, name });
+      return resHeaders.get("x-answer-cache");
+    };
+    expect([await ask("ratatui", "ratatui"), await ask("RATATUI", "Ratatui")]).toEqual(["miss", "hit"]);
+    expect([asked, [...memory.entries.keys()]]).toEqual([["ratatui/ratatui"], ["repo-page/ratatui/ratatui"]]);
+  });
+
+  test("answers REPO_NOT_FOUND for a repo Stargrep doesn't have, and BAD_REQUEST for a name GitHub can't hold", async () => {
+    const { api } = client(fakes([]));
+    expect((await failure(api.repoPage({ owner: "ratatui", name: "koa" }))).code).toBe("REPO_NOT_FOUND");
+    expect((await failure(api.repoPage({ owner: "ratatui", name: "rata tui" }))).code).toBe("BAD_REQUEST");
+  });
+
+  test("lists the pages to index a page at a time", async () => {
+    const { api } = client(fakes([]));
+    expect(await api.repoPages({ limit: 1 })).toEqual({
+      pages: [{ owner: "ratatui", name: "ratatui", devs: 775, modified: "2026-10-01T08:00:00.000Z" }],
+      total: 2,
+      nextOffset: 1,
+    });
   });
 });
 
