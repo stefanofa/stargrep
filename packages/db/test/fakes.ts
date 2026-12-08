@@ -180,6 +180,7 @@ const defaults = {
   },
   repoPages: {
     resolve: unexpected("repoPages.resolve"),
+    remember: unexpected("repoPages.remember"),
     page: unexpected("repoPages.page"),
     list: unexpected("repoPages.list"),
   },

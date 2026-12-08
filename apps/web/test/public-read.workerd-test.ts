@@ -4,6 +4,7 @@ import { GitHubLogin } from "@stargrep/api/contract";
 import { IconHost } from "@stargrep/api/icon-host";
 import { defaultPublicConfig } from "@stargrep/api/public-config";
 import { RateLimiter } from "@stargrep/api/rate-limiter";
+import { RepoLookup } from "@stargrep/api/repo-lookup";
 import type { ApiServices } from "@stargrep/api/services";
 import { NotSignedIn, Viewers } from "@stargrep/api/viewers";
 import { QueryPlan, Search } from "@stargrep/core/search";
@@ -80,6 +81,7 @@ describe("the demo answer cache on the Cache API", () => {
         Layer.succeed(Db.Db, makeDb({})),
         Layer.mock(SyncRequests.SyncRequests, {}),
         Layer.succeed(RateLimiter, RateLimiter.of({ acquire: () => Effect.void })),
+        Layer.succeed(RepoLookup, RepoLookup.of({ lookup: () => Effect.succeedNone })),
         Layer.succeed(
           Viewers,
           Viewers.of({

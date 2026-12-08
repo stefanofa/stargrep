@@ -34,6 +34,14 @@ export const githubNetwork = (caller: Db.CallerKey): Line => ({
   rate: { units: 150, per: Duration.hours(1), burst: 150, maxWait: Duration.zero },
 });
 
+// A repo page asked for under an address Stargrep has not seen asks GitHub where it leads now, one GraphQL request each,
+// and pays githubNetwork too. This line holds all of them, so crawlers spread over many networks cannot spend the
+// token's budget on addresses that lead nowhere.
+export const repoAddressesAll: Line = {
+  key: Db.LineKey.make("repo-addresses/all"),
+  rate: { units: 300, per: Duration.hours(1), burst: 60, maxWait: Duration.zero },
+};
+
 // Planner and query embedding calls count one each, so these lines cap what one network, and everyone together, can
 // spend on plans.
 export const modelNetwork = (caller: Db.CallerKey): Line => ({

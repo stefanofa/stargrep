@@ -12,6 +12,7 @@
     "./middleware/instrumentation": "./src/middleware/instrumentation.ts",
     "./public-config": "./src/public-config.ts",
     "./rate-limiter": "./src/rate-limiter.ts",
+    "./repo-lookup": "./src/repo-lookup.ts",
     "./router": "./src/router.ts",
     "./services": "./src/services.ts",
     "./topic-icons": "./src/topic-icons.ts",

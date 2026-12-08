@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vitest";
 import { layerSyncQueue } from "../src/server/adapters.ts";
 import { layerCaller } from "../src/server/caller.ts";
-import { layerOwnerLookup } from "../src/server/owner-lookup.ts";
+import { layerOwnerLookup } from "../src/server/github-lookups.ts";
 
 const lookup = (login: string) =>
   Effect.runPromise(

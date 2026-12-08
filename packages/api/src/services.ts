@@ -8,9 +8,18 @@ import * as Schema from "effect/Schema";
 import type { Caller } from "./caller.ts";
 import type { IconHost } from "./icon-host.ts";
 import type { RateLimiter } from "./rate-limiter.ts";
+import type { RepoLookup } from "./repo-lookup.ts";
 import type { Viewers } from "./viewers.ts";
 
-export type ApiServices = Db.Db | Search.Search | SyncRequests.SyncRequests | RateLimiter | Viewers | IconHost | Caller;
+export type ApiServices =
+  | Db.Db
+  | Search.Search
+  | SyncRequests.SyncRequests
+  | RateLimiter
+  | RepoLookup
+  | Viewers
+  | IconHost
+  | Caller;
 
 export class ApiServicesUnavailable extends Schema.TaggedError<
   ApiServicesUnavailable,

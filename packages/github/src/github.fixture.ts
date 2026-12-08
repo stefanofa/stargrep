@@ -111,6 +111,23 @@ export const ownerBodies = {
   missing: { data: { repositoryOwner: null } },
 };
 
+// Recorded from GitHub's GraphQL API on 2026-12-08 with the query in repo-address.ts: facebook/react leads to react/react.
+export const repoAddressBodies = {
+  moved: { data: { repository: { databaseId: 10270250, name: "react", isPrivate: false, owner: { login: "react" } } } },
+  private: { data: { repository: { databaseId: 7, name: "secret", isPrivate: true, owner: { login: "someone" } } } },
+  missing: {
+    data: { repository: null },
+    errors: [
+      {
+        type: "NOT_FOUND",
+        path: ["repository"],
+        locations: [{ line: 1, column: 54 }],
+        message: "Could not resolve to a Repository with the name 'nobody-xyz-123/nothing'.",
+      },
+    ],
+  },
+};
+
 export const ownerReply = (body: unknown): Reply => ({ body, headers: rateLimitHeaders(4000, 3600, "graphql") });
 
 const streamed = (kind: "broken" | "hang", onRead: () => void) =>

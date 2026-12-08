@@ -9,7 +9,7 @@ import { OwnerAccount, SyncRequests, Taste } from "@stargrep/core/stars";
 import * as Db from "@stargrep/db";
 import { type DbQueryFailed, type DbRowInvalid, RepoNameNotFound, type RepoNotFound } from "@stargrep/db/errors";
 import { loginKey } from "@stargrep/github/login";
-import type { GitHubAccountId, Login } from "@stargrep/github/schemas";
+import { type GitHubAccountId, type Login, RepoName } from "@stargrep/github/schemas";
 import { everything, normalize, SelectionKey } from "@stargrep/knowledge/atom";
 import { roles } from "@stargrep/knowledge/registry";
 import * as Clock from "effect/Clock";
@@ -22,7 +22,15 @@ import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import { type AnswerContext, type AnswerPolicy, answerCache, miss, reader, searchWindows } from "./answer-cache.ts";
+import {
+  type AnswerCache,
+  type AnswerContext,
+  type AnswerPolicy,
+  answerCache,
+  miss,
+  reader,
+  searchWindows,
+} from "./answer-cache.ts";
 import { Caller } from "./caller.ts";
 import {
   type AppliedAtom,
@@ -83,6 +91,7 @@ import { errorStatus, type WireCode, wireError } from "./errors.ts";
 import { IconHost, iconUrl } from "./icon-host.ts";
 import { instrumentation, type ProcedureTime, type Transport } from "./middleware/instrumentation.ts";
 import { RateLimited, RateLimiter, type RateLimiterUnavailable, type RateLimitKind } from "./rate-limiter.ts";
+import { RepoLookup } from "./repo-lookup.ts";
 import type { ApiServices, ApiServicesUnavailable } from "./services.ts";
 import * as Services from "./services.ts";
 import { topicIcon } from "./topic-icons.ts";
@@ -668,10 +677,35 @@ const maxComparedWith = 3;
 const repoState = (page: Db.RepoPage): (typeof RepoPage.Type)["state"] =>
   page.gone ? "gone" : page.repo.archived ? "archived" : "live";
 
-// A repo found under a former name or in another case answers with its current name, and says so when it was renamed.
-const repoPage = Effect.fnUntraced(function* (input: typeof RepoPageInput.Type) {
+// How long an address that leads to no repo Stargrep holds is remembered, so asking again spends no GitHub request.
+const unknownAddressKeep = Duration.hours(1);
+
+// An address Stargrep has no repo under, asked GitHub once: a repo renamed or moved before Stargrep saw it, such as
+// facebook/react, is recorded under that name and found. A refused turn or a failed lookup answers none without
+// remembering it, so the address is asked again later. GitHub naming the address itself means Stargrep holds the repo
+// under an older name, or not at all, so the address is no former name to record.
+const movedRepo = Effect.fnUntraced(function* (owner: Login, name: RepoName, cache: AnswerCache) {
+  const asked = `${loginKey(owner)}/${name.toLowerCase()}`;
+  const key = `repo-address/${asked}`;
+  if (Option.isSome(yield* cache.get(key))) return Option.none();
   const db = yield* Db.Db;
-  const address = yield* db.repoPages.resolve(input.owner, input.name);
+  const now = yield* DateTime.now;
+  for (const line of [RateLine.githubNetwork((yield* Caller).key), RateLine.repoAddressesAll]) {
+    if (Option.isNone(yield* RateLine.reserve(db.rateLines, line, now, 1))) return Option.none();
+  }
+  const found = yield* Effect.option((yield* RepoLookup).lookup(owner, name));
+  if (Option.isNone(found)) return Option.none();
+  const moved = Option.filter(found.value, (repo) => `${loginKey(repo.owner)}/${repo.name.toLowerCase()}` !== asked);
+  const address = Option.isSome(moved) ? yield* db.repoPages.remember(owner, name, moved.value.id) : Option.none();
+  if (Option.isNone(address)) yield* cache.set(key, "", unknownAddressKeep);
+  return address;
+});
+
+// A repo found under a former name or in another case answers with its current name, and says so when it was renamed.
+const repoPage = Effect.fnUntraced(function* (input: typeof RepoPageInput.Type, cache: AnswerCache) {
+  const db = yield* Db.Db;
+  const stored = yield* db.repoPages.resolve(input.owner, input.name);
+  const address = Option.isSome(stored) ? stored : yield* movedRepo(input.owner, RepoName.make(input.name), cache);
   if (Option.isNone(address)) return yield* new RepoNameNotFound({ owner: input.owner, repo: input.name });
   const found = yield* db.repoPages.page(address.value.id);
   if (Option.isNone(found)) return yield* new RepoNameNotFound({ owner: input.owner, repo: input.name });
@@ -1228,8 +1262,8 @@ export const router = implementer.router({
     .use(repoPageCache)
     .use(Services.services)
     .use(admission("search"))
-    .effect(function* ({ input }): ApiResult<"repoPage", typeof RepoPage.Type> {
-      return yield* repoPage(input);
+    .effect(function* ({ input, context }): ApiResult<"repoPage", typeof RepoPage.Type> {
+      return yield* repoPage(input, context.answerCache);
     }),
 
   repoPages: os.repoPages

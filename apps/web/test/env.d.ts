@@ -12,6 +12,7 @@ declare namespace Cloudflare {
     readonly STARS_PER_CALLER: RateLimit;
     readonly WORKER: Fetcher & {
       readonly lookupOwner: (login: string) => Promise<unknown>;
+      readonly lookupRepo: (owner: string, name: string) => Promise<unknown>;
       readonly stargrepStars: () => Promise<unknown>;
     };
     readonly CALLER_KEY: string;

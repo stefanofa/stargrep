@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { layerCaller } from "../src/server/caller.ts";
+import { layerRepoLookup } from "../src/server/github-lookups.ts";
 import { withHealth } from "../src/server/health.ts";
 import { layerRateLimiter } from "../src/server/rate-limiter.ts";
 import { testServer } from "./serve.ts";
@@ -171,6 +172,7 @@ export const layerFor = (request: Request) =>
     Layer.succeed(IconHost, IconHost.of({ origin: new URL(request.url).origin })),
     admission,
     layerRateLimiter(env),
+    layerRepoLookup(env.WORKER),
     Layer.succeed(Db.Db, db),
   ).pipe(Layer.provideMerge(layerCaller(env.CALLER_KEY, request)));
 

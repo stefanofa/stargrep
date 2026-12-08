@@ -24,10 +24,10 @@ import * as Crons from "./crons.ts";
 import { Database, DatabaseMigrations } from "./database.ts";
 import { stageHosting } from "./domain.ts";
 import { tokenGate, UserGitHubGate } from "./github-gate.ts";
+import * as Lookups from "./github-lookups.ts";
 import { healthResponse } from "./health.ts";
 import { Icons } from "./icons/bucket.ts";
 import * as Layers from "./layers.ts";
-import * as OwnerLookup from "./owner-lookup.ts";
 import * as Queues from "./queues.ts";
 import { Readmes } from "./readmes.ts";
 import { settings } from "./stage.ts";
@@ -92,7 +92,8 @@ export default class Worker extends Cloudflare.Worker<Worker>()(
         }
         return HttpServerResponse.empty({ status: 404 });
       }).pipe(Effect.orDie),
-      lookupOwner: OwnerLookup.lookupOwner(GitHub.layer.pipe(Layer.provide(gate))),
+      lookupOwner: Lookups.lookupOwner(GitHub.layer.pipe(Layer.provide(gate))),
+      lookupRepo: Lookups.lookupRepo(GitHub.layer.pipe(Layer.provide(gate))),
       stargrepStars: stargrepStars(GitHub.layer.pipe(Layer.provide(gate))),
     };
   }).pipe(

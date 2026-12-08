@@ -29,7 +29,7 @@ export default defineConfig({
         workers: [
           {
             // Stands in for the main Worker. Its fetch echoes what it receives, so a test sees exactly what was forwarded,
-            // and lookupOwner answers by login the way the real RPC method does.
+            // and lookupOwner answers by login the way the real RPC method does. lookupRepo finds no repo anywhere.
             name: "main-worker",
             modules: true,
             compatibilityDate: "2026-11-01",
@@ -47,6 +47,9 @@ export default defineConfig({
               }
               stargrepStars() {
                 return 128;
+              }
+              lookupRepo() {
+                return { _tag: "Missing" };
               }
               lookupOwner(login) {
                 switch (login.toLowerCase()) {
