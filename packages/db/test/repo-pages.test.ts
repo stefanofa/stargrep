@@ -126,25 +126,40 @@ const cases = (test: { readonly effect: it.Tester<Db.Db | TestDatabase.TestDatab
       }),
   );
 
-  test.effect("finds a repo by its address in any case, and by a name it held before a rename", () =>
-    Effect.gen(function* () {
-      const db = yield* Db.Db;
-      yield* reset;
-      yield* seed(seeds[0] as Seed);
-      const address = { id: express, owner: login("expressjs"), name: repoName("express"), renamed: false };
-      expect(yield* db.repoPages.resolve("ExpressJS", "EXPRESS")).toEqual(Option.some(address));
+  test.effect(
+    "finds a repo by its address in any case, and by a name it held before a rename or GitHub led to it",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Db.Db;
+        yield* reset;
+        yield* seed(seeds[0] as Seed);
+        const address = { id: express, owner: login("expressjs"), name: repoName("express"), renamed: false };
+        expect(yield* db.repoPages.resolve("ExpressJS", "EXPRESS")).toEqual(Option.some(address));
 
-      yield* db.repos.saveFacts({ ...facts(express), owner: login("expressjs"), name: repoName("Express5") });
-      expect([
-        yield* db.repoPages.resolve("expressjs", "express"),
-        yield* db.repoPages.resolve("expressjs", "express5"),
-        yield* db.repoPages.resolve("expressjs", "koa"),
-      ]).toEqual([
-        Option.some({ ...address, name: repoName("Express5"), renamed: true }),
-        Option.some({ ...address, name: repoName("Express5") }),
-        Option.none(),
-      ]);
-    }),
+        yield* db.repos.saveFacts({ ...facts(express), owner: login("expressjs"), name: repoName("Express5") });
+        expect([
+          yield* db.repoPages.resolve("expressjs", "express"),
+          yield* db.repoPages.resolve("expressjs", "express5"),
+          yield* db.repoPages.resolve("expressjs", "koa"),
+        ]).toEqual([
+          Option.some({ ...address, name: repoName("Express5"), renamed: true }),
+          Option.some({ ...address, name: repoName("Express5") }),
+          Option.none(),
+        ]);
+
+        // An address GitHub leads to a held repo is remembered. One that leads to a repo Stargrep lacks is not.
+        expect([
+          yield* db.repoPages.remember("visionmedia", "express", express),
+          yield* db.repoPages.remember("someone", "else", repoId(99)),
+          yield* db.repoPages.resolve("VisionMedia", "Express"),
+          yield* db.repoPages.resolve("someone", "else"),
+        ]).toEqual([
+          Option.some({ ...address, name: repoName("Express5"), renamed: true }),
+          Option.none(),
+          Option.some({ ...address, name: repoName("Express5"), renamed: true }),
+          Option.none(),
+        ]);
+      }),
   );
 
   test.effect("names the most followed developers who star a repo and indexes only a page that passes", () =>

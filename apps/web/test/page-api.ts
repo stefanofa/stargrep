@@ -4,6 +4,7 @@ import * as AnswerCache from "@stargrep/api/answer-cache";
 import { Caller } from "@stargrep/api/caller";
 import { IconHost } from "@stargrep/api/icon-host";
 import { RateLimiter } from "@stargrep/api/rate-limiter";
+import { RepoLookup } from "@stargrep/api/repo-lookup";
 import { NotSignedIn, Viewers } from "@stargrep/api/viewers";
 import { QueryPlan, Search } from "@stargrep/core/search";
 import { SyncRequests } from "@stargrep/core/stars";
@@ -274,6 +275,7 @@ const layerWith = (search: Layer.Layer<Search.Search>) => (request: Request) =>
     syncRequests,
     Layer.succeed(Db.Db, db),
     Layer.succeed(RateLimiter, RateLimiter.of({ acquire: Effect.fn("RateLimiter.acquire")(() => Effect.void) })),
+    Layer.succeed(RepoLookup, RepoLookup.of({ lookup: Effect.fn("RepoLookup.lookup")(() => Effect.succeedNone) })),
     Layer.succeed(Viewers, viewers()),
     Layer.succeed(IconHost, IconHost.of({ origin: new URL(request.url).origin })),
     Layer.succeed(Caller, Caller.of({ key: Db.CallerKey.make("caller-page"), address: "192.0.2.1" })),

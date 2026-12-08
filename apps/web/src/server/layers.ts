@@ -16,7 +16,7 @@ import * as Ref from "effect/Ref";
 import { layerSearchCache, layerSyncQueue } from "./adapters.ts";
 import { layerCaller } from "./caller.ts";
 import type { WebEnv } from "./env.ts";
-import { layerOwnerLookup } from "./owner-lookup.ts";
+import { layerOwnerLookup, layerRepoLookup } from "./github-lookups.ts";
 import { layerRateLimiter } from "./rate-limiter.ts";
 import { layerAuth, layerViewers } from "./viewers.ts";
 
@@ -58,6 +58,7 @@ export const layerRequest = (env: WebEnv, config: RequestConfig, request: Reques
   Layer.mergeAll(
     Search.layer,
     layerRateLimiter(env),
+    layerRepoLookup(env.WORKER),
     layerViewers(config.auth, request, connectionString(env)),
     Layer.succeed(IconHost, IconHost.of({ origin: new URL(request.url).origin })),
   ).pipe(

@@ -23,6 +23,7 @@ import { Caller } from "./caller.ts";
 import { GitHubLogin } from "./contract.ts";
 import { IconHost } from "./icon-host.ts";
 import { RateLimiter } from "./rate-limiter.ts";
+import { RepoLookup } from "./repo-lookup.ts";
 import { type ApiContext, router } from "./router.ts";
 import type { ApiServices } from "./services.ts";
 import { NotSignedIn, type Viewer, Viewers, ViewerUnavailable } from "./viewers.ts";
@@ -64,6 +65,7 @@ const apiFor = Effect.fnUntraced(function* (session: Session) {
       SyncRequests.SyncRequests.of({ request: () => unused, status: () => unused }),
     ),
     Context.add(RateLimiter, RateLimiter.of({ acquire: () => Effect.void })),
+    Context.add(RepoLookup, RepoLookup.of({ lookup: () => unused })),
     Context.add(IconHost, IconHost.of({ origin: "https://stargrep.test" })),
     Context.add(Caller, Caller.of({ key: Db.CallerKey.make("caller-test"), address: "192.0.2.1" })),
     Context.merge(real),

@@ -5,11 +5,16 @@ import * as TokenGate from "@stargrep/github/token-gate";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { describe, expect, it } from "vitest";
-import { lookupOwner } from "../src/owner-lookup.ts";
+import { lookupOwner, lookupRepo } from "../src/github-lookups.ts";
 
 const reply = (body: unknown) => {
   const fake = GitHubFake.layer(() => GitHubFake.ownerReply(body));
   return { fake, lookup: lookupOwner(fake.layer) };
+};
+
+const repoReply = (body: unknown) => {
+  const fake = GitHubFake.layer(() => GitHubFake.ownerReply(body));
+  return { fake, lookup: lookupRepo(fake.layer) };
 };
 
 const overGate = (gate: Layer.Layer<TokenGate.TokenGate>) => lookupOwner(GitHub.layer.pipe(Layer.provide(gate)));
@@ -64,5 +69,25 @@ describe("lookupOwner", () => {
     });
     const { lookup } = reply({ data: null, errors: [{ type: "INTERNAL", message: "boom" }] });
     expect(await Effect.runPromise(lookup("octocat"))).toEqual({ _tag: "Unavailable", reason: "github" });
+  });
+});
+
+describe("lookupRepo", () => {
+  it("finds where a moved repo's old address leads, and answers missing for no repo, a private one or no name", async () => {
+    const { fake, lookup } = repoReply(GitHubFake.repoAddressBodies.moved);
+    expect(await Effect.runPromise(lookup("facebook", "react"))).toEqual({
+      _tag: "Found",
+      repo: { id: 10270250, owner: "react", name: "react" },
+    });
+    expect(await Effect.runPromise(lookup("facebook", ""))).toEqual({ _tag: "Missing" });
+    expect(fake.sent.map((sent) => sent.url.pathname)).toEqual(["/graphql"]);
+    for (const body of [GitHubFake.repoAddressBodies.missing, GitHubFake.repoAddressBodies.private]) {
+      expect(await Effect.runPromise(repoReply(body).lookup("someone", "secret"))).toEqual({ _tag: "Missing" });
+    }
+    const failing = repoReply({ data: null, errors: [{ type: "INTERNAL", message: "boom" }] });
+    expect(await Effect.runPromise(failing.lookup("facebook", "react"))).toEqual({
+      _tag: "Unavailable",
+      reason: "github",
+    });
   });
 });

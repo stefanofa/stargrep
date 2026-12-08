@@ -122,6 +122,13 @@ export interface Queries {
     owner: string,
     name: string,
   ) => Effect.Effect<Option.Option<Address>, DbQueryFailed | DbRowInvalid>;
+  // Records an address GitHub leads to the repo with this ID as a name it held before, and answers the repo's current
+  // address. None, and nothing recorded, when Stargrep holds no repo with the ID.
+  readonly remember: (
+    owner: string,
+    name: string,
+    id: RepoId,
+  ) => Effect.Effect<Option.Option<Address>, DbQueryFailed | DbRowInvalid>;
   readonly page: (id: RepoId) => Effect.Effect<Option.Option<RepoPage>, DbQueryFailed | DbRowInvalid>;
   // The pages verdict indexes, the most starred by synced developers first.
   readonly list: (page: {
@@ -238,6 +245,20 @@ export const make = Effect.gen(function* () {
           ) found
           order by source
           limit 1`,
+      ).pipe(Effect.map((rows) => Option.fromNullishOr(rows[0]))),
+
+    remember: (owner, name, id) =>
+      query(
+        "repoPages.remember",
+        decodeAddress,
+        sql`
+          with held as (select id, owner, name from ${repos} where id = ${id}),
+          recorded as (
+            insert into ${repoRenames} (full_name, repo_id, renamed_at)
+            select lower(${owner} || '/' || ${name}), id, now() from held
+            on conflict (full_name) do update set repo_id = excluded.repo_id, renamed_at = excluded.renamed_at
+          )
+          select id::float8 as id, owner, name, true as renamed from held`,
       ).pipe(Effect.map((rows) => Option.fromNullishOr(rows[0]))),
 
     page: Effect.fn("Db.repoPages.page")(function* (id) {

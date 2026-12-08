@@ -26,6 +26,7 @@ import { apiHeaders } from "./headers.ts";
 import * as Owner from "./owner.ts";
 import * as RateLimit from "./rate-limit.ts";
 import * as Readme from "./readme.ts";
+import * as RepoAddress from "./repo-address.ts";
 import * as Facts from "./repo-facts.ts";
 import type { GraphQLError, Login, ObjectId, RepoFacts, RepoName, RepoNodeId, Star } from "./schemas.ts";
 import * as StarList from "./star-list.ts";
@@ -70,6 +71,11 @@ export class GitHub extends Context.Service<
     readonly viewer: Effect.Effect<Viewer.SignedInViewer, GitHubError>;
     // None when GitHub has no user or org with the login.
     readonly owner: (login: Login) => Effect.Effect<Option.Option<Owner.Owner>, GitHubError>;
+    // Where an address leads now, following a rename or a move. None when GitHub serves no public repo there.
+    readonly repoAddress: (
+      owner: Login,
+      name: RepoName,
+    ) => Effect.Effect<Option.Option<RepoAddress.RepoAddress>, GitHubError>;
     // Newest first, and never past the last page GitHub serves, so a list longer than that ends early.
     readonly starPages: (login: Login) => Stream.Stream<ReadonlyArray<Star>, GitHubError>;
     readonly stars: (login: Login) => Stream.Stream<Star, GitHubError>;
@@ -202,6 +208,7 @@ const halving = <K, A>(
 
 const ownerQuery = GraphQL.operation(Owner.query, Owner.Data);
 const viewerQuery = GraphQL.operation(Viewer.query, Viewer.Data);
+const repoAddressQuery = GraphQL.operation(RepoAddress.query, RepoAddress.Data);
 const factsQuery = GraphQL.operation(Facts.query, Facts.Data);
 
 const make = Effect.gen(function* () {
@@ -272,6 +279,20 @@ const make = Effect.gen(function* () {
       return yield* graphQLFailure({ operation: "owner", method: "POST", path: "/graphql" }, errors);
     }
     return Option.some(Owner.toOwner(data.repositoryOwner));
+  });
+
+  const repoAddress = Effect.fn("GitHub.repoAddress")(function* (owner: Login, name: RepoName) {
+    const { data, notFound, errors } = yield* graphql(
+      "repo-address",
+      repoAddressQuery,
+      { owner, name },
+      (error) => error.type === "NOT_FOUND",
+    );
+    if (data.repository === null && notFound) return Option.none();
+    if (errors.length > 0 || data.repository === null) {
+      return yield* graphQLFailure({ operation: "repo-address", method: "POST", path: "/graphql" }, errors);
+    }
+    return data.repository.isPrivate ? Option.none() : Option.some(RepoAddress.toAddress(data.repository));
   });
 
   const viewer = Effect.map(graphql("viewer", viewerQuery, {}), ({ data }) => Viewer.toViewer(data.viewer));
@@ -432,6 +453,7 @@ const make = Effect.gen(function* () {
   return GitHub.of({
     viewer,
     owner,
+    repoAddress,
     starPages,
     stars,
     probeStars,

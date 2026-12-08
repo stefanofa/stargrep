@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 export const Operation = Schema.Literals([
   "viewer",
   "owner",
+  "repo-address",
   "list-stars",
   "probe-stars",
   "list-following",

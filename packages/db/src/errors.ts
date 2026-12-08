@@ -151,6 +151,7 @@ export const Operation = Schema.Literals([
   "alternatives.names",
   "alternatives.write",
   "repoPages.resolve",
+  "repoPages.remember",
   "repoPages.page",
   "repoPages.alternatives",
   "repoPages.stargazers",

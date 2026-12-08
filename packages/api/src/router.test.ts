@@ -8,7 +8,7 @@ import { UserId } from "@stargrep/db/auth-schema";
 import type { EmbeddingModelId } from "@stargrep/db/embedding";
 import { DbQueryFailed, RepoNotFound } from "@stargrep/db/errors";
 import * as TestDatabase from "@stargrep/db/test-database";
-import { accountRow, makeDb, repo as repoRow } from "@stargrep/db/testing";
+import { accountRow, makeDb, memoryRateLines, repo as repoRow } from "@stargrep/db/testing";
 import { BudgetShare, GitHubAccountId, Login, RepoId, RepoName, type RepoNodeId } from "@stargrep/github/schemas";
 import { SubjectId } from "@stargrep/knowledge/ids";
 import { collectSpans } from "@stargrep/telemetry/collector";
@@ -31,6 +31,7 @@ import { errorStatus, type WireCode } from "./errors.ts";
 import { IconHost } from "./icon-host.ts";
 import type { Transport } from "./middleware/instrumentation.ts";
 import { RateLimited, RateLimiter, RateLimiterUnavailable, type RateLimitKind } from "./rate-limiter.ts";
+import { RepoLookup } from "./repo-lookup.ts";
 import { type ApiContext, cachedSearch, router } from "./router.ts";
 import { type ApiServices, ApiServicesUnavailable } from "./services.ts";
 import { topicLogos } from "./topic-logos.gen.ts";
@@ -77,6 +78,8 @@ interface Fakes {
   readonly people?: Partial<Db.Db["Service"]["people"]>;
   readonly topics?: Partial<Db.Db["Service"]["topics"]>;
   readonly repoPages?: Partial<Db.Db["Service"]["repoPages"]>;
+  readonly rateLines?: Partial<Db.Db["Service"]["rateLines"]>;
+  readonly repoLookup?: RepoLookup["Service"]["lookup"];
   // The account a signed-in user claimed, ada's by default.
   readonly claimed?: Db.Account;
 }
@@ -176,6 +179,7 @@ const services = (fakes: Fakes): Context.Context<ApiServices> => {
     ...(fakes.people === undefined ? {} : { people: fakes.people }),
     ...(fakes.topics === undefined ? {} : { topics: fakes.topics }),
     ...(fakes.repoPages === undefined ? {} : { repoPages: fakes.repoPages }),
+    ...(fakes.rateLines === undefined ? {} : { rateLines: fakes.rateLines }),
   });
   const requests =
     fakes.requests ??
@@ -203,6 +207,10 @@ const services = (fakes: Fakes): Context.Context<ApiServices> => {
     ),
     Context.add(SyncRequests.SyncRequests, requests),
     Context.add(RateLimiter, RateLimiter.of({ acquire: fakes.limiter ?? (() => Effect.void) })),
+    Context.add(
+      RepoLookup,
+      RepoLookup.of({ lookup: fakes.repoLookup ?? (() => Effect.die(new Error("unexpected GitHub repo lookup"))) }),
+    ),
     Context.add(
       Viewers,
       Viewers.of({
@@ -1037,13 +1045,32 @@ describe("repo pages", () => {
     { atom: "trait:subject:14", label: "one repo's own word", listed: false, repoId: null },
     { atom: "with:subject:15", label: "crossterm", listed: true, repoId: null },
   ];
-  const fakes = (asked: Array<string>): Fakes => ({
+  // GitHub leads fdehau/tui-rs to ratatui, which Stargrep holds, and someone/elsewhere to a repo Stargrep lacks. It
+  // names someone/current as ratatui's own address, which Stargrep has not read yet.
+  const fakes = (asked: Array<string>, github: Array<string> = []): Fakes => ({
+    rateLines: memoryRateLines(),
+    repoLookup: (owner, name) =>
+      Effect.sync(() => {
+        github.push(`${owner}/${name}`);
+        if (name === "tui-rs") return Option.some({ id: repo.id, owner: repo.owner, name: repo.name });
+        if (name === "current") return Option.some({ id: repo.id, owner, name });
+        return name === "elsewhere"
+          ? Option.some({ id: RepoId.make(99), owner: Login.make("moved-on"), name })
+          : Option.none();
+      }),
     repoPages: {
       resolve: (owner, name) =>
         Effect.sync(() => {
           asked.push(`${owner}/${name}`);
           return owner.toLowerCase() === "ratatui" && ["ratatui", "tui-rs"].includes(name.toLowerCase())
             ? Option.some({ id: repo.id, owner: repo.owner, name: repo.name, renamed: name === "tui-rs" })
+            : Option.none();
+        }),
+      remember: (owner, name, id) =>
+        Effect.sync(() => {
+          asked.push(`remember ${owner}/${name}`);
+          return id === repo.id
+            ? Option.some({ id: repo.id, owner: repo.owner, name: repo.name, renamed: true })
             : Option.none();
         }),
       page: (id) => Effect.succeed(id === repo.id ? Option.some(page) : Option.none()),
@@ -1107,6 +1134,27 @@ describe("repo pages", () => {
     };
     expect([await ask("ratatui", "ratatui"), await ask("RATATUI", "Ratatui")]).toEqual(["miss", "hit"]);
     expect([asked, [...memory.entries.keys()]]).toEqual([["ratatui/ratatui"], ["repo-page/ratatui/ratatui"]]);
+  });
+
+  test("follows an address GitHub moved to a repo it holds, and asks GitHub about an unknown address only once", async () => {
+    const asked: Array<string> = [];
+    const github: Array<string> = [];
+    const memory = AnswerCache.memory();
+    const context: ApiContext = {
+      ...contextFor("rpc", Effect.succeed(services(fakes(asked, github)))),
+      answerCache: memory.cache,
+    };
+    const api = createRouterClient(router, { context });
+    const moved = await api.repoPage({ owner: "fdehau", name: "tui-rs" });
+    expect([moved.repo.owner, moved.repo.name, moved.renamed]).toEqual(["ratatui", "ratatui", true]);
+    for (const name of ["nothing", "Nothing", "elsewhere", "elsewhere", "current", "current"]) {
+      expect((await failure(api.repoPage({ owner: "someone", name }))).code).toBe("REPO_NOT_FOUND");
+    }
+    expect(github).toEqual(["fdehau/tui-rs", "someone/nothing", "someone/elsewhere", "someone/current"]);
+    expect(asked.filter((each) => each.startsWith("remember"))).toEqual([
+      "remember fdehau/tui-rs",
+      "remember someone/elsewhere",
+    ]);
   });
 
   test("answers REPO_NOT_FOUND for a repo Stargrep doesn't have, and BAD_REQUEST for a name GitHub can't hold", async () => {
