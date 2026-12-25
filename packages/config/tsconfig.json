@@ -5,6 +5,8 @@
     "module": "Preserve",
     "moduleResolution": "Bundler",
     "noEmit": true,
+    // Turbo already checks several workspaces at once. More checkers in each repeat the work on the types they share.
+    "checkers": 1,
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
