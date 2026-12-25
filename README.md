@@ -45,7 +45,7 @@ To run the checks and the tests, with the container up:
 
 ```sh
 bun run check
-bun test --parallel
+bun run test
 ```
 
 ## Docs

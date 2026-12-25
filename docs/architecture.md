@@ -551,7 +551,7 @@ Deployed stages keep Alchemy state in the Cloudflare account through `Cloudflare
 - The worker test command also runs `vitest.runtime.config.ts`. It bundles the real Worker through Alchemy and exercises its bindings, queues, Durable Objects, and per-invocation database layers on workerd with a separate migrated Postgres database.
 - Web polling and timing programs use `TestClock` in Bun tests, with separate DOM integration tests.
 - A `*.test.tsx` file is a DOM test. The root `bunfig.toml` preloads `packages/testing/src/dom.ts`, which registers happy-dom when a `.test.tsx` file loads, before its imports. React DOM reads the globals once, when it loads, and Bun evaluates CommonJS such as React DOM before any test module body, so a registration inside the test file comes too late and React falls back to its old-browser input events. A `*.test.ts` file gets no DOM and keeps Bun's `fetch`, `Request` and `Response`.
-- `bun test` runs with `--parallel`, not `--concurrent`, so a test that times out still interrupts its fiber and runs its finalizers.
+- `bun run test` runs `bun test --parallel=4`, the width CI gets from its 4 cores. Each worker holds its own PGlite database, so one per core on a 14-core machine takes 3 GB more and saves no CPU time. It uses `--parallel`, not `--concurrent`, so a test that times out still interrupts its fiber and runs its finalizers.
 
 ## Settled by prototypes
 
