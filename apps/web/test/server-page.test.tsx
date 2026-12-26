@@ -1,5 +1,5 @@
 import "./client-branch.ts";
-import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { hydrate } from "@tanstack/react-router/ssr/client";
 import { act, waitFor } from "@testing-library/react";
@@ -10,6 +10,7 @@ import { loadEngine } from "../src/lib/engine.ts";
 import { getLibrary } from "../src/lib/library-collection.ts";
 import { pause } from "../src/lib/search-stream.ts";
 import { browserClient, holdSecondPage, requested, searched } from "./page-api.ts";
+import type { RenderRequest } from "./render-server.tsx";
 
 // A page goes from the Worker to the browser in two steps, and each runs here as it does in production. The server
 // step renders in its own process (render-server.tsx) through the real routes, server loaders and in-process API. This
@@ -28,16 +29,42 @@ interface Rendered {
   readonly cacheControl: string | null;
 }
 
-const renderOnServer = async (path: string, cookie?: string, env: Record<string, string> = {}): Promise<Rendered> => {
-  const child = Bun.spawn(["bun", "test/render-server.tsx", path, ...(cookie === undefined ? [] : [cookie])], {
+// React picks its production or development build as it loads, so each NODE_ENV has a server process of its own.
+const startServer = (nodeEnv: string) => {
+  let reply = Promise.withResolvers<Rendered>();
+  const child = Bun.spawn(["bun", "test/render-server.tsx"], {
     cwd: app,
-    env: { ...process.env, SSR: "1", ...env },
-    stdout: "pipe",
+    env: { ...process.env, SSR: "1", NODE_ENV: nodeEnv },
+    stdout: "ignore",
     stderr: "pipe",
+    ipc: (message: { readonly rendered: Rendered } | { readonly failed: string }) =>
+      "rendered" in message
+        ? reply.resolve(message.rendered)
+        : reply.reject(new Error(`the server render failed:\n${message.failed}`)),
   });
-  const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
-  if ((await child.exited) !== 0) throw new Error(`the server render failed:\n${err}`);
-  return JSON.parse(out.trim().split("\n").at(-1) ?? "");
+  const stderr = new Response(child.stderr).text();
+  child.exited.then(async () => reply.reject(new Error(`the render server exited:\n${await stderr}`)));
+  return {
+    render: (request: RenderRequest) => {
+      reply = Promise.withResolvers();
+      child.send(request);
+      return reply.promise;
+    },
+    stop: () => {
+      child.kill();
+      return child.exited;
+    },
+  };
+};
+
+const servers = new Map<string, ReturnType<typeof startServer>>();
+afterAll(() => Promise.all(Array.from(servers.values(), (server) => server.stop())));
+
+const renderOnServer = (path: string, cookie?: string, env: Record<string, string> = {}): Promise<Rendered> => {
+  const { NODE_ENV: nodeEnv = "test", ...settings } = env;
+  const server = servers.get(nodeEnv) ?? startServer(nodeEnv);
+  servers.set(nodeEnv, server);
+  return server.render({ path, cookie, env: settings });
 };
 
 mock.module("../src/styles.css?url", () => ({ default: "/styles.css" }));
