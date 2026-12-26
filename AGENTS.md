@@ -9,7 +9,7 @@ Read these before changing code:
 - `design/system.md` is the design system.
 - `docs/setup.md` lists the local setup steps.
 
-Run `bun run check` and `bun test --parallel` before you push.
+Run `bun run check` and `bun run test` before you push. `bun run test <path>` runs part of the suite. The script caps the run at 4 workers, as in CI, because plain `bun test --parallel` starts one per core and several agents often test at once.
 
 Server code in `apps/web` lives in `src/server.ts` and `src/server/`. Everything else in `apps/web/src` and `packages/ui` is client code and imports `packages/api` with `import type` only, which lint enforces.
 

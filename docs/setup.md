@@ -32,7 +32,7 @@ Install dependencies, start a local stage, and configure deployed stages with th
 
    ```sh
    docker compose up --detach --wait
-   bun test --parallel
+   bun run test
    ```
 
    Use `--parallel`, not `--concurrent`. Under `--concurrent`, Bun gives the `packages/testing` helper no way to interrupt a test that times out, so its finalizers never run.
