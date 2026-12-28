@@ -6,6 +6,7 @@ import { aiGatewayKey, aiProviderName } from "@stargrep/runtime/ai-key";
 import { stageName } from "@stargrep/runtime/analytics";
 import { budgetShareName, serverTokenName, serverTokenPolicy } from "@stargrep/runtime/server-token";
 import { webResourceId } from "@stargrep/runtime/stage";
+import { observability } from "@stargrep/telemetry/observability";
 import MainWorker from "@stargrep/worker";
 import { betterAuthSecret } from "@stargrep/worker/auth";
 import { Database, DatabaseMigrations } from "@stargrep/worker/database";
@@ -62,7 +63,7 @@ export class Website extends Cloudflare.Website.Vite<Website>()(
       memo: { include: ["**/*", "../../packages/*/src/**", "../../packages/*/package.json"], lockfile: true },
       placement,
       dev: { port: 1340 },
-      observability: { enabled: true, logs: { enabled: true, invocationLogs: true }, traces: { enabled: true } },
+      observability,
       ...stageHosting(stage).web,
       env: {
         DATABASE: Database,
