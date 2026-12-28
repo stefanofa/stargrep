@@ -11,6 +11,7 @@ import {
   serverTokenPolicy,
 } from "@stargrep/runtime/server-token";
 import * as Tracing from "@stargrep/telemetry/cloudflare";
+import { observability } from "@stargrep/telemetry/observability";
 import * as Effect from "effect/Effect";
 import { HttpServerRequest } from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -53,7 +54,7 @@ export default class Worker extends Cloudflare.Worker<Worker>()(
         ...(yield* tokenBindings(stage)),
       },
       placement,
-      observability: { enabled: true, logs: { enabled: true, invocationLogs: true }, traces: { enabled: true } },
+      observability,
       ...stageHosting(stage).worker,
     };
   }),
