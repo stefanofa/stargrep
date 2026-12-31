@@ -348,14 +348,28 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const plan = Effect.fn("EnrichRepo.plan")(function* (ids: ReadonlyArray<RepoId>) {
+  const plan = Effect.fn("EnrichRepo.plan")(function* (ids: ReadonlyArray<RepoId>, background: boolean) {
     const rows = new Map<number, Db.StoredRepo>((yield* db.repos.getMany(ids)).map((row) => [row.id, row]));
     const now = yield* DateTime.now;
+    // A person never waits for a summary that is only gathered, so their attempt may take it back from its manifest.
+    const held = [...rows.values()].filter((row) => EnrichRetry.inBackoff(row, now));
+    const gathered =
+      background || held.length === 0 ? [] : (yield* db.knowledge.openBatches).filter(BatchManifests.isGathered);
+    const reclaimable = new Set(
+      held.flatMap(({ id, enrichRetryAt }) =>
+        gathered.some(
+          ({ repoIds, leaseUntil }) =>
+            repoIds.includes(id) && enrichRetryAt !== null && DateTime.Equivalence(leaseUntil, enrichRetryAt),
+        )
+          ? [id]
+          : [],
+      ),
+    );
     const located = ids.map((id): Step<Db.StoredRepo & { readonly nodeId: NonNullable<Db.Repo["nodeId"]> }> => {
       const row = rows.get(id);
       if (row === undefined) return Result.fail(Enrichment.NotFound({ id }));
       if (!row.pending) return Result.fail(Enrichment.Unchanged({ id }));
-      if (EnrichRetry.inBackoff(row, now)) return Result.fail(Enrichment.Backoff({ id }));
+      if (EnrichRetry.inBackoff(row, now) && !reclaimable.has(id)) return Result.fail(Enrichment.Backoff({ id }));
       if (row.unwanted) return Result.fail(Enrichment.Unwanted({ id }));
       if (row.nodeId === null) return Result.fail(Enrichment.NoNodeId({ id }));
       return Result.succeed({ ...row, nodeId: row.nodeId });
@@ -403,7 +417,7 @@ const make = Effect.gen(function* () {
         yield* readmes(files),
       ),
     );
-    return planned.map((step) => Result.flatMap(step, (job) => jobOf(job, texts.get(job.id))));
+    return { steps: planned.map((step) => Result.flatMap(step, (job) => jobOf(job, texts.get(job.id)))), gathered };
   });
 
   // Commit A for a paid answer, as soon as it arrives. Capture gives the attempt's lease back when it saves or keeps
@@ -458,22 +472,31 @@ const make = Effect.gen(function* () {
   // are settled while the attempt still holds their leases, then the saved repos are projected together, taking the
   // vocabulary locks once for the chunk. It returns the summaries to embed, and as settled the held and capped repos and
   // every failed answer, which settleFailures has recorded. Background repos the cap allows go to the next batch instead.
+  // A repo taken back from a gathered manifest already took its unit when it was gathered.
   const summarizeAll = Effect.fn("EnrichRepo.summarizeAll")(function* (
     jobs: ReadonlyArray<Job>,
     projector: RepoKnowledge.Projector,
     background: boolean,
+    gathered: ReadonlyArray<Db.Manifest>,
   ) {
     const stored = jobs.flatMap((job) => (job.work._tag === "Embed" ? [{ job, summary: job.work.summary }] : []));
     const due = jobs.flatMap((job) => (job.work._tag === "Summarize" ? [{ job, facts: job.work.prompt }] : []));
     const now = yield* DateTime.now;
     const until = DateTime.addDuration(now, EnrichRetry.leaseFor(textGeneration.batchTimeout, due.length));
     const leased = yield* db.repos.lease({ ids: due.map(({ job }) => job.id), now, until });
-    const held = due.filter(({ job }) => !leased.includes(job.id));
+    const reclaimed = new Set(
+      (yield* Effect.forEach(gathered, ({ repoIds, leaseUntil }) => {
+        const ids = due.flatMap(({ job }) => (repoIds.includes(job.id) ? [job.id] : []));
+        return ids.length === 0 ? Effect.succeed([]) : db.knowledge.moveLease({ ids, from: leaseUntil, to: until });
+      })).flat(),
+    );
+    const held = due.filter(({ job }) => !leased.includes(job.id) && !reclaimed.has(job.id));
     // The cap allows repos in the order given, so the ones it should spend on first go first. The order reads the star
     // counts plan just saved from GitHub's facts, not the ones the rows held before the read.
     const byId = new Map(due.map((entry) => [entry.job.id, entry]));
     const ranked = (yield* db.repos.inSummaryOrder(leased)).flatMap((id) => byId.get(id) ?? []);
-    const { allowed: asked, capped } = yield* allowance.take(ranked);
+    const { allowed, capped } = yield* allowance.take(ranked);
+    const asked = [...due.filter(({ job }) => reclaimed.has(job.id)), ...allowed];
     const waiting = Option.match(capped, { onNone: () => [], onSome: ({ repos }) => repos.map(({ job }) => job.id) });
     if (Option.isSome(capped)) yield* db.repos.defer({ ids: waiting, until, retryAt: capped.value.until });
     const items = background
@@ -558,8 +581,9 @@ const make = Effect.gen(function* () {
     projector: RepoKnowledge.Projector,
     background: boolean,
   ) {
-    const [jobs, skipped] = Arr.separate(yield* plan(ids));
-    const { embeddable, settled } = yield* summarizeAll(jobs, projector, background);
+    const { steps, gathered } = yield* plan(ids, background);
+    const [jobs, skipped] = Arr.separate(steps);
+    const { embeddable, settled } = yield* summarizeAll(jobs, projector, background, gathered);
     const embedded = (yield* Effect.forEach(Arr.chunksOf(embeddable, embedBatchSize), embedChunk))
       .flat()
       .map(Result.merge);

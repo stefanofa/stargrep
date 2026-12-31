@@ -161,6 +161,7 @@ const batchItemResult = (model: string, item: BatchItem): Effect.Effect<TextGene
         inputTokens: item.result.usage.inputTokens.total,
         outputTokens: item.result.usage.outputTokens.total,
         reasoningTokens: item.result.usage.outputTokens.reasoning,
+        costUsd: costOf(item.result.providerMetadata),
       },
     })),
     Effect.catchTags({

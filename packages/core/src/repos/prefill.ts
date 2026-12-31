@@ -32,6 +32,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as RepoKnowledge from "../knowledge/repo-knowledge.ts";
 import { waitForGitHub } from "../limits/github-wait.ts";
+import * as RateLine from "../limits/rate-line.ts";
 import * as BatchManifests from "./batch-manifests.ts";
 import { batchLease, decodeStored, type Item, type StoredItem, type StoredRequest } from "./batch-manifests.ts";
 import * as BlobStore from "./blob-store.ts";
@@ -187,7 +188,8 @@ export interface PrefillOptions {
   readonly summaryReasoning?: TextGeneration.Reasoning;
   // The Worker's run, which never waits for a batch. It first joins the summaries enrichment gathered into one manifest,
   // at most chunk of them, sends what is unsent, and collects only the batches that finished. It never renews a
-  // lease, so a batch the provider refuses, forgets, or never finishes leaves its repos due again when that runs out.
+  // lease, so a batch the provider forgets or never finishes leaves its repos due again when that runs out. A summary
+  // whose batch failed or was refused counts one failure, so the sweep asks for it directly instead of in another batch.
   readonly detached?: boolean;
 }
 
@@ -263,6 +265,9 @@ interface Answered {
   readonly answer: Result.Result<Summarize.RepoSummary, AiError>;
   readonly direct: boolean;
 }
+
+// What the driver learned about a batch. Refused means the provider will not take the request, so no batch exists.
+type Obtained = Batches.Collected | { readonly _tag: "Refused"; readonly detail: string };
 
 // A batch lease that ends after each of these, since a lease's end names it and repos move between manifests by it.
 const leaseAfter = (current: ReadonlyArray<DateTime.Utc>) =>
@@ -456,6 +461,22 @@ const make = Effect.gen(function* () {
       return Effect.all([
         countTokens(answerModel, "input", used.inputTokens),
         countTokens(answerModel, "output", used.outputTokens),
+        Analytics.capture(
+          Analytics.Event.ModelCall({
+            operation: "generate",
+            purpose: "summary",
+            provider: batches.provider,
+            model: answerModel,
+            latencyMillis: undefined,
+            inputTokens: used.inputTokens,
+            outputTokens: used.outputTokens,
+            cacheReadTokens: used.cacheReadTokens,
+            cacheWriteTokens: used.cacheWriteTokens,
+            costUsd: used.costUsd,
+            error: undefined,
+            traceId: undefined,
+          }),
+        ),
         Effect.sync(() => usage.push({ manifest: manifestId, repoId: item.repoId, ...used })),
       ]).pipe(
         Effect.andThen(Summarize.answerOf(item.input, output)),
@@ -570,7 +591,10 @@ const make = Effect.gen(function* () {
         ...results.flatMap(([{ entry }, outcome]) =>
           Result.isFailure(outcome) ? [{ id: entry.item.repoId, error: outcome.failure }] : [],
         ),
-      ].map(({ id, error }) => ({ id, error, settled: settlement(error) }));
+      ].map(({ id, error }) => {
+        const settled = settlement(error);
+        return { id, error, settled: detached && settled === "release" ? ("count" as const) : settled };
+      });
       yield* db.repos.settleFailures({
         until: manifest.leaseUntil,
         failures: failures.flatMap(({ id, settled }) => (settled === "keep" ? [] : [{ id, settled }])),
@@ -642,7 +666,7 @@ const make = Effect.gen(function* () {
           manifest: manifest.id,
           step,
           error: error._tag,
-        }).pipe(Effect.as(Option.none<Batches.Collected>()));
+        }).pipe(Effect.as(Option.none<Obtained>()));
       if (manifest.providerBatchId !== null) {
         const recorded = yield* Effect.result(batches.collect(manifest.providerBatchId, size));
         if (Result.isFailure(recorded)) return yield* keepOpen("collect", recorded.failure);
@@ -664,7 +688,11 @@ const make = Effect.gen(function* () {
         });
       }
       const submitted = yield* Effect.result(batches.submit(stored.request));
-      if (Result.isFailure(submitted)) return yield* keepOpen("submit", submitted.failure);
+      if (Result.isFailure(submitted)) {
+        return detached && submitted.failure._tag === "AiRequestFailed"
+          ? Option.some<Obtained>({ _tag: "Refused", detail: submitted.failure.detail })
+          : yield* keepOpen("submit", submitted.failure);
+      }
       if (manifest.providerBatchId !== null && manifest.providerBatchId !== submitted.success) {
         done.repaid += owed;
         yield* Effect.logError("Prefill resend started a new provider batch, so its items are paid for again", {
@@ -719,6 +747,10 @@ const make = Effect.gen(function* () {
       const { manifest, stored: childStored, moved } = written.value;
       counts.fallbacks++;
       retried.push(...moved);
+      // The Worker's summary cap counts these second asks too, and never holds one back.
+      if (detached && moved.length > 0) {
+        yield* RateLine.reserve(db.rateLines, RateLine.summaryAll, yield* DateTime.now, moved.length, true);
+      }
       yield* settle(manifest, childStored, new Set(moved), false);
     });
 
@@ -735,11 +767,13 @@ const make = Effect.gen(function* () {
       const close = Effect.fn("Prefill.close")(function* (closing: Db.Manifest) {
         if (yield* db.knowledge.closeBatch(closing)) counts.closed++;
       });
+      const drop = Effect.fn("Prefill.drop")(function* (unsent: Db.Manifest) {
+        if (yield* db.knowledge.dropBatch({ manifest: unsent, owner })) counts.dropped++;
+      });
       // A manifest never sent that owes nothing, such as one whose repos another attempt took, is deleted: it paid for
       // nothing, and a Gateway manifest cannot close without a batch.
       if (pending.length === 0 && manifest.providerBatchId === null && manifest.adapter === "gateway-batch") {
-        if (yield* db.knowledge.dropBatch({ manifest, owner })) counts.dropped++;
-        return;
+        return yield* drop(manifest);
       }
       if (pending.length === 0) return yield* close(manifest);
       // The CLI answers each item with its own call. An item whose first call fails is asked again in a fallback
@@ -807,7 +841,8 @@ const make = Effect.gen(function* () {
             )
         ).pipe(Effect.map((answer) => ({ item, answer }))),
       );
-      const final = stored.request.attempt !== undefined;
+      const refused = batch._tag === "Refused";
+      const final = refused || stored.request.attempt !== undefined;
       const settled = results.flatMap(
         ({ item, answer }): Array<Answered> =>
           final || !askAgain(answer) ? [{ item: item.stored, answer, direct: false }] : [],
@@ -818,7 +853,7 @@ const make = Effect.gen(function* () {
       }
       const again = final ? [] : results.flatMap(({ item, answer }) => (askAgain(answer) ? [item] : []));
       if (again.length > 0) yield* fallback(current, stored, again);
-      return yield* close(current);
+      return yield* refused ? drop(current) : close(current);
     });
 
     // Readies a manifest a run left open. Its stored request must still hash to its key, so a resend can only ever find
@@ -902,7 +937,7 @@ const make = Effect.gen(function* () {
 
     // Moves the summaries enrichment gathered into one manifest and deletes the ones that held them, in one transaction,
     // so a crash leaves each repo owed by one manifest. Repos gathered under an older recipe or model, or whose stored
-    // request is lost, are due again instead.
+    // request is lost, are due again instead. A repo a person's attempt took back is left to that attempt.
     const join = Effect.fn("Prefill.join")(function* () {
       let room = options.chunk;
       const gathered = (yield* db.knowledge.openBatches).filter(BatchManifests.isGathered).filter(({ repoIds }) => {
@@ -923,6 +958,7 @@ const make = Effect.gen(function* () {
         .withTransaction(
           Effect.gen(function* () {
             const items: Array<Item> = [];
+            yield* db.knowledge.lockRepos(gathered.flatMap(({ repoIds }) => repoIds));
             for (const { manifest, stored } of sources) {
               if (Option.isSome(stored)) {
                 const from = manifest.leaseUntil;

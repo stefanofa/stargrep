@@ -80,7 +80,8 @@ export type Event = Data.TaggedEnum<{
     readonly purpose: string;
     readonly provider: string;
     readonly model: string;
-    readonly latencyMillis: number;
+    // Undefined for a batch's answer, which has no latency of its own.
+    readonly latencyMillis: number | undefined;
     readonly inputTokens: number | undefined;
     readonly outputTokens: number | undefined;
     readonly cacheReadTokens: number | undefined;

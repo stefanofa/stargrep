@@ -66,13 +66,13 @@ it.layer(Layer.merge(TestDatabase.layerMemory({ embeddingModel }), queue.layer),
       }),
     );
 
-    it.effect("marks a repo background only when no library shows it as still loading", () =>
+    it.effect("marks a repo background unless a person may wait for it or its last attempt failed", () =>
       Effect.gen(function* () {
-        yield* reset([1, 2, 3]);
+        yield* reset([1, 2, 3, 4, 5]);
         const { query } = yield* TestDatabase.TestDatabase;
-        yield* query("update repos set summary_deferred = true where id = 2");
+        yield* query("update repos set summary_deferred = true, user_starred = id = 5 where id in (2, 5)");
         yield* query(
-          "update repos set summary = 's', summary_recipe = 0, embedding = array_fill(1, array[1024])::halfvec, embedding_model = $1, embedding_source = 'summary' where id = 3",
+          "update repos set summary = 's', summary_recipe = 0, embedding = array_fill(1, array[1024])::halfvec, embedding_model = $1, embedding_source = 'summary', enrich_failures = id - 3 where id in (3, 4)",
           [embeddingModel],
         );
         const before = queue.sent.length;
@@ -81,6 +81,8 @@ it.layer(Layer.merge(TestDatabase.layerMemory({ embeddingModel }), queue.layer),
           { repoId: repoId(1) },
           { repoId: repoId(2), background: true },
           { repoId: repoId(3), background: true },
+          { repoId: repoId(4) },
+          { repoId: repoId(5) },
         ]);
       }),
     );

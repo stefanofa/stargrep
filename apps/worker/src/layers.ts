@@ -166,13 +166,14 @@ type LayerSummaryBatches = Layer.Layer<
   Db.Db | Db.Transactions | BlobStore.BlobStore
 >;
 
-// A stage with no batch API asks for every summary directly.
-export const summaryBatches = Effect.map(Ai.aiSetup, (ai) =>
-  Option.match(Ai.layerBatches(ai), {
-    onNone: (): LayerSummaryBatches => Layer.merge(SummaryBatches.layerNone, Batches.layerNone("none")),
-    onSome: (batches): LayerSummaryBatches => Layer.provideMerge(SummaryBatches.layer, batches),
-  }),
-);
+// A stage with no batch API, or with no crons to send what it gathers, asks for every summary directly.
+export const summaryBatches = (crons: boolean) =>
+  Effect.map(Ai.aiSetup, (ai) =>
+    Option.match(crons ? Ai.layerBatches(ai) : Option.none(), {
+      onNone: (): LayerSummaryBatches => Layer.merge(SummaryBatches.layerNone, Batches.layerNone("none")),
+      onSome: (batches): LayerSummaryBatches => Layer.provideMerge(SummaryBatches.layer, batches),
+    }),
+  );
 
 interface Bindings {
   readonly database: Effect.Effect<Redacted.Redacted<string>, never, RuntimeContext>;
@@ -185,7 +186,7 @@ interface Bindings {
   readonly userGates: Layer.Layer<UserGates, never, RuntimeContext>;
   readonly ai: Layer.Layer<TextGeneration.TextGeneration | Embeddings.Embeddings>;
   readonly summaryAllowance: Effect.Success<typeof summaryAllowance>;
-  readonly summaryBatches: Effect.Success<typeof summaryBatches>;
+  readonly summaryBatches: LayerSummaryBatches;
   readonly adopted: Ref.Ref<boolean>;
 }
 
