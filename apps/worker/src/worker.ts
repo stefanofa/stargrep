@@ -39,7 +39,7 @@ export default class Worker extends Cloudflare.Worker<Worker>()(
   "Worker",
   // The Worker binds Hyperdrive by an ID that stays stable across updates, so Alchemy would deploy it
   // while the branch still migrates. Reading the applied migrations makes the deploy wait for them.
-  // The placement region matches the Neon projects in infra/database.run.ts, so queries stay in one region.
+  // The placement region is the database's, so queries stay in one place.
   Effect.gen(function* () {
     const { stage, placement } = yield* settings;
     const { kind, share } = yield* serverTokenPolicy(stage);

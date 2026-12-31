@@ -1,7 +1,7 @@
 name: stargrep
 services:
   postgres:
-    image: pgvector/pgvector:0.8.7-pg17
+    image: pgvector/pgvector:0.8.7-pg18
     environment:
       POSTGRES_USER: stargrep
       POSTGRES_PASSWORD: stargrep
@@ -11,6 +11,6 @@ services:
     volumes:
       - ./apps/worker/sql:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U stargrep -d stargrep"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U stargrep -d stargrep"]
       interval: 1s
       retries: 30

@@ -380,12 +380,18 @@
     "scripts": {
       "name": "@stargrep/scripts",
       "dependencies": {
+        "@alchemy.run/sql": "2.0.0-beta.85",
+        "@effect/platform-bun": "4.1.2",
+        "@stargrep/db": "workspace:*",
+        "@stargrep/runtime": "workspace:*",
         "effect": "catalog:",
+        "pg": "catalog:",
       },
       "devDependencies": {
         "@effect/tsgo": "catalog:",
         "@stargrep/config": "workspace:*",
         "@types/bun": "catalog:",
+        "@types/pg": "catalog:",
         "typescript": "catalog:",
       },
     },

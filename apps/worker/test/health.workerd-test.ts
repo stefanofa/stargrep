@@ -5,7 +5,7 @@ it("reports the Postgres and pgvector versions through Hyperdrive", async () => 
   const response = await exports.default.fetch("http://worker/health");
   expect(response.status).toBe(200);
   const body = await response.json<{ postgres: string; pgvector: string | null }>();
-  expect(body.postgres).toMatch(/^PostgreSQL 17\.\d+/);
+  expect(body.postgres).toMatch(/^PostgreSQL 18\.\d+/);
   expect(body.pgvector).toMatch(/^\d+\.\d+\.\d+$/);
 });
 

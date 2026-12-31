@@ -1,0 +1,17 @@
+name: host-key
+description: Write the database server's migrate key to a private file and name it in HOST_MIGRATE_KEY_FILE.
+inputs:
+  key:
+    description: The private key.
+    required: true
+runs:
+  using: composite
+  steps:
+    - run: |
+        if [ -z "$KEY" ]; then echo "HOST_MIGRATE_KEY is missing."; exit 1; fi
+        umask 077
+        printf '%s\n' "$KEY" > "$RUNNER_TEMP/host-migrate-key"
+        echo "HOST_MIGRATE_KEY_FILE=$RUNNER_TEMP/host-migrate-key" >> "$GITHUB_ENV"
+      shell: bash
+      env:
+        KEY: ${{ inputs.key }}

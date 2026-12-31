@@ -24,7 +24,7 @@ claude mcp add --transport http stargrep https://stargrep.com/mcp
 - Each repo is read once, however many accounts starred it. A model reads its README and writes a short summary and typed facts, such as its language and what it is about. The summary then gets an embedding.
 - A model usually plans each query first. It reads filters from it, such as a language or a starred date, and writes a description of a matching repo.
 - The search is one Postgres query. It runs full-text search on the words typed and a pgvector similarity search on the embedded description, and merges the two lists by reciprocal rank fusion.
-- It runs on Cloudflare Workers, with Queues for imports and summaries, and Neon Postgres behind Hyperdrive. The app is TanStack Start, and the domain logic is Effect.
+- It runs on Cloudflare Workers, with Queues for imports and summaries, and Postgres behind Hyperdrive. The app is TanStack Start, and the domain logic is Effect.
 
 [Architecture](docs/architecture.md) explains each part, and [Repo knowledge](docs/knowledge.md) explains the facts.
 

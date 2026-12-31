@@ -68,6 +68,9 @@ jobs:
           STARGREP_GITHUB_APP_CLIENT_SECRET: ${{ secrets.STARGREP_GITHUB_APP_CLIENT_SECRET }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           AUTH_PROXY_SECRET: ${{ secrets.AUTH_PROXY_SECRET }}
+      - uses: ./.github/actions/host-key
+        with:
+          key: ${{ secrets.HOST_MIGRATE_KEY }}
       - id: deploy
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
@@ -77,6 +80,7 @@ jobs:
           head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
           if [ "$head" != "$DEPLOY_SHA" ]; then echo "main moved to $head, so the run for that commit deploys prod."; exit 0; fi
           bun run --cwd infra deploy --config database.run.ts --stage shared --yes
+          bun scripts/host-migrate.ts
           bun run --cwd infra deploy --stage prod --yes
           echo "deployed=true" >> "$GITHUB_OUTPUT"
         env:

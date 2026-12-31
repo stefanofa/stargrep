@@ -62,3 +62,13 @@ jobs:
       - run: docker compose up --detach --wait
       - run: bun run --cwd apps/worker test
       - run: bun run --cwd apps/web test
+
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The server builds this same config each night, so one that does not build never reaches main.
+      - run: >-
+          docker run --rm -v "$PWD/infra/host:/host:ro" nixos/nix:2.36.1
+          nix --extra-experimental-features 'nix-command flakes'
+          build --no-link --print-out-paths path:/host#nixosConfigurations.puffin.config.system.build.toplevel
