@@ -1,9 +1,9 @@
 name: preview-destroy
 
 on:
-  # GitHub runs pull_request_target only from the default branch's workflow, and it is the only close event
-  # that fires for a pull request with merge conflicts.
-  pull_request_target:
+  # GitHub refuses pull_request_target on public repositories. This event doesn't fire for a pull request closed with
+  # merge conflicts, so the daily preview-reconcile destroys that stage.
+  pull_request:
     types: [closed]
 
 permissions:
@@ -19,7 +19,10 @@ defaults:
 
 jobs:
   destroy:
-    if: vars.CLOUDFLARE_ACCOUNT_ID != ''
+    # A fork's pull request has no stage and gets no secrets.
+    if: >-
+      vars.CLOUDFLARE_ACCOUNT_ID != '' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     environment: preview
     timeout-minutes: 15
@@ -33,8 +36,10 @@ jobs:
       STAGE: pr-${{ github.event.pull_request.number }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      # pull_request_target checks out the default branch, so the run executes no pull request code.
+      # The default branch's code destroys the stage, as preview-reconcile does, and no pull request code runs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
       - uses: ./.github/actions/setup
       - run: |
           state=$(gh pr view "${{ github.event.pull_request.number }}" --repo "$GITHUB_REPOSITORY" --json state --jq .state)

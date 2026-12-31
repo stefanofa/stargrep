@@ -28,7 +28,12 @@ export const Route = createFileRoute("/topics/$topic")({
     if (found.kind === "elsewhere")
       throw redirect({ to: "/topics/$topic", params: { topic: found.topic }, statusCode: 301 });
     // The words for search results come from the topic's chunk, so the entry carries none of them.
-    return { site: session.site, topic: found.topic, head: page.topicHead(found.topic, siteTitle) };
+    return {
+      site: session.site,
+      topic: found.topic,
+      head: page.topicHead(found.topic, siteTitle),
+      headers: page.sharedPage,
+    };
   },
   head: ({ loaderData, match }) => {
     if (loaderData === undefined) return {};
@@ -45,6 +50,7 @@ export const Route = createFileRoute("/topics/$topic")({
       links: canonicalLinks(site, path),
     };
   },
+  headers: ({ loaderData }) => loaderData?.headers,
   component: lazyRouteComponent(loadTopic, "TopicPage"),
   notFoundComponent: lazyRouteComponent(loadTopic, "TopicMissing"),
   errorComponent: Failure,

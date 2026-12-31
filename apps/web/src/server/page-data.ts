@@ -27,10 +27,8 @@ import { allStars, findStar } from "../lib/stars-pages.ts";
 import { storedView } from "../lib/stored-view.ts";
 import { rememberedRefusal } from "../lib/trouble.ts";
 import type { Whose } from "../lib/whose.ts";
+import { hasSession } from "./edge-cache.ts";
 import { indexable } from "./robots.ts";
-
-const hasSession = (request: Request) =>
-  /(^|;\s*)(__Secure-)?better-auth\.session_token=/.test(request.headers.get("cookie") ?? "");
 
 const viewerOf = async (client: Client, request: Request): Promise<Viewer | null> => {
   if (!hasSession(request)) return null;

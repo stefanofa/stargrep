@@ -41,7 +41,9 @@ const call = (method: "GET" | "POST", path: string, authorization: string | null
 };
 
 const decode = <S extends Schema.Top>(schema: S, body: string) =>
-  Schema.decodeEffect(Schema.fromJsonString(schema))(body);
+  Schema.decodeEffect(Schema.fromJsonString(schema))(body).pipe(
+    Effect.tapError(() => Effect.logError(`unexpected answer: ${body.slice(0, 300)}`)),
+  );
 
 const read = Effect.fn("StageSmoke.read")(function* <S extends Schema.Top>(
   schema: S,

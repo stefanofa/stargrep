@@ -4,7 +4,7 @@
   "type": "module",
   "exports": {
     "./website": "./website.ts",
-    "./zone-rate-limit": "./zone-rate-limit.ts"
+    "./zone-rules": "./zone-rules.ts"
   },
   "scripts": {
     "budget": "bun scripts/landing-budget.ts",

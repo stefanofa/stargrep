@@ -4,6 +4,7 @@ import { avatarOf } from "../lib/avatar.ts";
 import { type Example, type ExampleRepo, exampleOf } from "../lib/example.ts";
 import type { LandingData, Session } from "../lib/page-data.ts";
 import { api } from "../lib/rpc.ts";
+import { sharedPage } from "../lib/shared-page.ts";
 import { loginPage } from "../lib/stars-route.ts";
 import { formatCount } from "../lib/whose.ts";
 import { LoginField } from "./login-field.tsx";
@@ -21,7 +22,12 @@ export const landingFor = async ({ config, site }: Session): Promise<LandingData
     ),
     client.syncStatus({ login }).catch(() => null),
   ]);
-  return { kind: "landing", site, example: exampleOf({ login, query, starred: sync?.starredTotal ?? null }, results) };
+  return {
+    kind: "landing",
+    site,
+    example: exampleOf({ login, query, starred: sync?.starredTotal ?? null }, results),
+    headers: results !== null && sync !== null ? sharedPage : undefined,
+  };
 };
 
 // People a visitor can look at first, each with one of the three topics most of their stars carry, as stargrep counted

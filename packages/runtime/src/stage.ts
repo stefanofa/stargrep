@@ -14,6 +14,7 @@ export const databases = {
     pgVersion: 17,
     historyRetentionSeconds: 0,
     expiryDays: 14,
+    maxCompute: 1,
   },
 } as const;
 
@@ -30,6 +31,9 @@ export const stageSettings = (stage: string) => {
     placement: { region: production ? ("gcp:us-west2" as const) : ("aws:us-east-1" as const) },
     retain: production,
     debug: !production,
+    // A cron's query wakes a preview's sleeping Neon compute, and the sweeps run every ten minutes, so a pull request
+    // left open would keep its database running for as long as it stays open.
+    crons: !isPreviewStage(stage),
     // A preview answers with deterministic fakes unless its deploy opts in, so opening one spends no model money. A
     // local stage shares one database with its earlier runs, so it keeps the gateway unless its deploy asks for fakes.
     defaultAiProvider: isPreviewStage(stage) ? ("fake" as const) : ("gateway" as const),

@@ -37,6 +37,7 @@ const previewBranch = Effect.fn("previewBranch")(function* (database: PreviewDat
     project,
     migrations: migrationsFolder,
     importFiles: [extensions],
+    endpoints: [{ type: "read_write", autoscalingLimitMaxCu: database.maxCompute }],
     expiresAt: yield* expiresIn(database.expiryDays),
   }).pipe(RemovalPolicy.destroy());
 });

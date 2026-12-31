@@ -18,7 +18,9 @@ export const publicSmoke = Effect.fn("StageSmoke.public")(function* (origin: str
   const get = (path: string) => send(HttpClientRequest.get(new URL(path, origin)));
   const health = yield* get("/health");
   const status = yield* get(`/api/sync/smoke-${yield* Clock.currentTimeMillis}`);
-  const state = yield* Schema.decodeEffect(Schema.fromJsonString(SyncState))(status.body);
+  const state = yield* Schema.decodeEffect(Schema.fromJsonString(SyncState))(status.body).pipe(
+    Effect.tapError(() => Effect.logError(`unexpected sync status: ${status.status} ${status.body.slice(0, 300)}`)),
+  );
   return [
     { check: "public health reads the database", ok: health.status === 200, detail: { status: health.status } },
     {
