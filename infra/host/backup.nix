@@ -172,6 +172,8 @@ in
       cleanup
       mkdir -m 700 "$target"
       ${pgbackrest} --repo=1 --pg1-path="$target" --type=immediate --target-action=promote --archive-mode=off restore
+      # The real one is a read-only file in the Nix store, and is restored as one.
+      rm "$target/postgresql.conf"
       cat > "$target/postgresql.conf" <<CONF
       listen_addresses = '''
       unix_socket_directories = '$target'
