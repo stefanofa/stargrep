@@ -73,6 +73,7 @@ describe("workflow secrets", () => {
     expect(Object.fromEntries(jobs.filter((job) => job.readsSecrets).map((job) => [job.job, job.environment]))).toEqual(
       {
         "deploy.yml:prod": "production",
+        "host-check.yml:check": "production",
         "preview.yml:preview": "preview",
         "preview-destroy.yml:destroy": "preview",
         "preview-reconcile.yml:list": "preview",
@@ -81,8 +82,11 @@ describe("workflow secrets", () => {
     );
   });
 
-  test("only the prod deploy uses the production environment", () => {
-    expect(jobs.filter((job) => job.environment === "production").map((job) => job.job)).toEqual(["deploy.yml:prod"]);
+  test("only the prod deploy and the daily database check use the production environment", () => {
+    expect(jobs.filter((job) => job.environment === "production").map((job) => job.job)).toEqual([
+      "deploy.yml:prod",
+      "host-check.yml:check",
+    ]);
   });
 });
 

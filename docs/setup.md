@@ -28,7 +28,7 @@ Install dependencies, start a local stage, and configure deployed stages with th
    bun run check
    ```
 
-5. Run the tests. The `packages/db` tests need Postgres 17 with pgvector, so start the container from "Local stage" first. Each test file creates its own database in it, migrates it, and drops it at the end.
+5. Run the tests. The `packages/db` tests need Postgres 18 with pgvector, so start the container from "Local stage" first. Each test file creates its own database in it, migrates it, and drops it at the end.
 
    ```sh
    docker compose up --detach --wait
@@ -45,9 +45,9 @@ For other editors, run `bunx effect-tsgo setup --help` to see the setup for Neov
 
 ## Local stage
 
-`alchemy dev` runs the whole stage on your machine with no cloud account. It runs the Worker, the debug Worker, and the web Worker in workerd and simulates the queue, KV, R2, the Durable Objects, the cron, the rate limits, and Hyperdrive. Only Neon has no local mode, so the local stage points Hyperdrive at a Postgres container.
+`alchemy dev` runs the whole stage on your machine with no cloud account. It runs the Worker, the debug Worker, and the web Worker in workerd and simulates the queue, KV, R2, the Durable Objects, the cron, the rate limits, and Hyperdrive. Only the database has no local mode, so the local stage points Hyperdrive at a Postgres container.
 
-1. Start Postgres 17 with pgvector. It listens on `127.0.0.1:54317` and creates the `vector` extension on first start.
+1. Start Postgres 18 with pgvector. Prod runs the same version, and previews run 17 on Neon. It listens on `127.0.0.1:54317` and creates the `vector` extension on first start.
 
    ```sh
    docker compose up --detach --wait
@@ -155,7 +155,7 @@ DATABASE_URL=postgres://stargrep:stargrep@127.0.0.1:54317/stargrep bun run migra
 
 Name the database in `DATABASE_URL`, because `migrate` has no default. The first migration creates the `vector` extension, which `drizzle-kit` does not emit.
 
-Deployed stages apply the same migrations through the stage's `Neon.Branch` in `apps/worker/src/database.ts`, before the Worker deploys. Alchemy records them in `__alchemy_migrations`, so never run `bun run migrate` against a stage branch.
+Deployed stages apply the same migrations before the Worker deploys, a preview through its `Neon.Branch` in `apps/worker/src/database.ts` and prod through `scripts/host-migrate.ts`. Alchemy records them in `__alchemy_migrations`, so never run `bun run migrate` against a stage branch.
 
 `bun run --cwd packages/db count-stargazers` sets every repo's `synced_stargazers` from `stars`, 1,000 repos at a time, for the database in `DATABASE_URL`. Triggers on `stars` keep the count from the migration `20261118103946_sweep_order_index` on, so a database that held stars before it needs one run after that migration. Each batch locks its rows before it counts, so a sync that runs meanwhile is counted once, and a rerun changes only counts that are wrong. A batch that loses a deadlock or a serialization failure rolls back and runs again. On a local copy of 2 million repos and 8 million stars it counted about 1,800 repos a second. On a branch of prod at about a million repos, run from a laptop about 150 ms from Neon, it took 13.5 minutes.
 
@@ -290,11 +290,11 @@ DATABASE_URL=postgres://stargrep:stargrep@127.0.0.1:54317/stargrep_bench \
 
 ## Cloudflare and Neon
 
-Four workflows run the stages, and their jobs skip until the steps below are done. `preview` deploys stage `pr-<number>` for each pull request from this repository and runs `scripts/stage-smoke.ts` against it. It also runs when the pull request gains or loses the `preview-ai` label, as "Models on previews" below explains. It skips a pull request that changes only `docs/` or Markdown files, and a running preview is never cancelled. A newer push or `preview-ai` label change waits as the one pending run and replaces any older pending run, then deploys what the pull request asks for when it starts. A failed preview deploy runs once more after 30 seconds, because Cloudflare can take a while to find a Worker or queue it just created. `preview-destroy` destroys the stage when the pull request closes. `preview-reconcile` runs daily, or by hand with a dry-run option, and destroys any `pr-<number>` stage whose pull request is closed or gone. `deploy` runs after push CI succeeds for a commit on `main`, or by hand on `main`, where it first requires successful push CI for that commit. It checks out that commit and checks that it is still the head of `main`. It deploys the database stack's stage `shared`, then stage `prod`, then runs read-only health and sync-status checks against `https://stargrep.com`. Preview deploys likewise check the pull request's current head before changing resources.
+Four workflows run the stages, and their jobs skip until the steps below are done. `preview` deploys stage `pr-<number>` for each pull request from this repository and runs `scripts/stage-smoke.ts` against it. It also runs when the pull request gains or loses the `preview-ai` label, as "Models on previews" below explains. It skips a pull request that changes only `docs/` or Markdown files, and a running preview is never cancelled. A newer push or `preview-ai` label change waits as the one pending run and replaces any older pending run, then deploys what the pull request asks for when it starts. A failed preview deploy runs once more after 30 seconds, because Cloudflare can take a while to find a Worker or queue it just created. `preview-destroy` destroys the stage when the pull request closes. `preview-reconcile` runs daily, or by hand with a dry-run option, and destroys any `pr-<number>` stage whose pull request is closed or gone. `deploy` runs after push CI succeeds for a commit on `main`, or by hand on `main`, where it first requires successful push CI for that commit. It checks out that commit and checks that it is still the head of `main`. It deploys the database stack's stage `shared`, migrates prod's database, deploys stage `prod`, and runs read-only health and sync-status checks against `https://stargrep.com`. Preview deploys likewise check the pull request's current head before changing resources.
 
-1. Create two Cloudflare API tokens for the account, one for prod and one for previews, each with these permissions: Workers Scripts Write, Workers KV Storage Write, Workers R2 Storage Write, Queues Write, Hyperdrive Write, Secrets Store Write, Account Settings Write, and Workers Tail Read. The Secrets Store permission is for Alchemy's state store, which keeps its keys there. Each preview creates new Workers, and Cloudflare grants creating Workers only across the whole account, so the preview token can still change prod's Workers. It can also read prod's records in the shared state store. The prod token also needs four permissions on the zone `stargrep.com` only: Zone Read, Workers Routes Write, Dynamic URL Redirects Write, and Zone WAF Write. Zone WAF Write lets the deploy own the zone's rate limiting rule, see "Limits" in `docs/architecture.md`. The preview token needs two permissions on that zone only, Zone Read and Workers Routes Write, because each preview attaches and detaches its own custom domains. Workers Routes Write also lets it change prod's custom domains and route, as Workers Scripts Write already lets it change prod's Workers.
+1. Create two Cloudflare API tokens for the account, one for prod and one for previews, each with these permissions: Workers Scripts Write, Workers KV Storage Write, Workers R2 Storage Write, Queues Write, Hyperdrive Write, Secrets Store Write, Account Settings Write, and Workers Tail Read. The Secrets Store permission is for Alchemy's state store, which keeps its keys there. Each preview creates new Workers, and Cloudflare grants creating Workers only across the whole account, so the preview token can still change prod's Workers. It can also read prod's records in the shared state store. The prod token also needs Connectivity Directory Bind, to point Hyperdrive at the database server's private service, and four permissions on the zone `stargrep.com` only: Zone Read, Workers Routes Write, Dynamic URL Redirects Write, and Zone WAF Write. Zone WAF Write lets the deploy own the zone's rate limiting rule, see "Limits" in `docs/architecture.md`. The preview token needs two permissions on that zone only, Zone Read and Workers Routes Write, because each preview attaches and detaches its own custom domains. Workers Routes Write also lets it change prod's custom domains and route, as Workers Scripts Write already lets it change prod's Workers.
 
-2. Create two Neon API keys in the Neon console. Prod's key is an organization key, because the deploy from `main` creates the projects. The preview key is scoped to the project `stargrep-previews-us-east`, so create it after that deploy.
+2. Create two Neon API keys in the Neon console. Prod's key is an organization key, because the deploy from `main` creates the previews' project. The preview key is scoped to the project `stargrep-previews-us-east`, so create it after that deploy.
 
 3. Create a fine-grained GitHub token with read access to public repositories and no other permission. Give it an expiration no longer than its owner's organizations allow, 366 days by default. Each preview stage's Worker syncs stars and fetches READMEs with it, and uses half of each hourly window. Prod uses the GitHub App's installation token instead, as "The app's installation token" below explains.
 
@@ -325,9 +325,56 @@ Four workflows run the stages, and their jobs skip until the steps below are don
 
 7. Check that the zone `stargrep.com` is active in the account. Cloudflare Registrar created it with the domain. Deploys attach custom domains to it and never create or delete it.
 
-8. Push to `main`. That deploy creates the Neon projects in stage `shared`, and then `prod`. A pull request stage fails with a missing reference until it has run.
+8. Set up the database server, as the next section describes.
 
-Every stage gets its own Neon branch. Prod's branch is in the project `stargrep-us-east`, and each preview stage's branch is in `stargrep-previews-us-east`. Neon deletes a preview branch about two weeks after its last deploy, in case its destroy job never ran.
+9. Push to `main`. That deploy creates the previews' Neon project in stage `shared`, and then `prod`. A pull request stage fails with a missing reference until it has run.
+
+Each preview stage gets its own Neon branch in the project `stargrep-previews-us-east`. Neon deletes a preview branch about two weeks after its last deploy, in case its destroy job never ran.
+
+## The database server
+
+"The database server" in `docs/architecture.md` explains how prod's server works. These steps set one up, and also rebuild it after a loss. They need root on the server and Nix on a Linux machine.
+
+1. Put the server's address, gateway, and disk in `infra/host/system.nix` and its address in `databases.production` and `scripts/host-connection.ts`. Put your public SSH key in `infra/host/keys/operator.pub`.
+
+2. Make the server's own SSH key and the key CI migrates with, both outside the repo. Commit the public half of each, and store CI's private half in `production` only.
+
+   ```sh
+   mkdir -p extra/etc/ssh
+   ssh-keygen -t ed25519 -N "" -C puffin -f extra/etc/ssh/ssh_host_ed25519_key
+   ssh-keygen -t ed25519 -N "" -C migrate -f migrate
+   cp migrate.pub infra/host/keys/migrate.pub
+   echo "<address> $(cut -d' ' -f1,2 extra/etc/ssh/ssh_host_ed25519_key.pub)" > infra/host/keys/known_hosts
+   gh secret set HOST_MIGRATE_KEY --env production < migrate
+   ```
+
+3. Install it. This erases the server's disk.
+
+   ```sh
+   nix run github:nix-community/nixos-anywhere -- --flake ./infra/host#puffin --extra-files extra --build-on remote root@<address>
+   ```
+
+4. Deploy the host stack, then put its secrets on the server. The Cloudflare token for this needs Cloudflare Tunnel Write, Connectivity Directory Admin, Workers R2 Storage Write, Account API Tokens Write, and what the state store needs. Create it for this step and delete it afterwards.
+
+   ```sh
+   bun run --cwd infra deploy --config host.run.ts --stage shared --yes
+   bun scripts/host-secrets.ts
+   ```
+
+5. Restore the latest backup, when there is one. The second script starts Postgres, which replays the changes shipped after that backup.
+
+   ```sh
+   ssh root@<address> 'systemctl stop cloudflared postgresql && find /var/lib/postgresql/18 -mindepth 1 -delete &&
+     cd / && set -a && . /var/lib/stargrep-secrets/backup.env && set +a &&
+     runuser -u postgres -- pgbackrest --stanza=stargrep restore'
+   bun scripts/host-secrets.ts
+   ```
+
+To go back to an earlier moment instead, add `--type=time --target='2026-12-31 08:00:00+00' --target-action=promote` to the restore. Backups reach back about a week at least.
+
+After a change to `infra/host` reaches `main`, the server picks it up that night. To apply it at once, run `ssh root@<address> systemctl start nixos-upgrade`. `ssh root@<address> nixos-rebuild switch --rollback` goes back to the previous config until the next night.
+
+`host-check` runs daily and fails when a backup, a restore test, an update, or a disk reading is late. Look at the failed unit with `ssh root@<address> journalctl -u stargrep-backup`, or `stargrep-restore-check`, `nixos-upgrade`, or `stargrep-disk`.
 
 ## PostHog
 

@@ -104,8 +104,9 @@ export function PrivacyPage() {
       <Section heading="who runs what">
         <p>
           stargrep uses these third parties to run the service, and each one processes data on its behalf: Cloudflare
-          runs the site, Neon hosts the database in AWS us-east-1, Vercel AI Gateway routes model calls to an AI
-          provider, PostHog takes analytics, and GitHub supplies the data and the sign-in.
+          runs the site and keeps encrypted database backups, CloudCone hosts the database server in Los Angeles, Vercel
+          AI Gateway routes model calls to an AI provider, PostHog takes analytics, and GitHub supplies the data and the
+          sign-in.
         </p>
       </Section>
       <Section heading="changes">

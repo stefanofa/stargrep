@@ -13,14 +13,8 @@ export default Alchemy.Stack(
     if (stage !== "shared") {
       return yield* Effect.die(new Error(`Deploy the database stack only to stage "shared", not "${stage}"`));
     }
-    const { production, previews } = databases;
-    const usEast = yield* Neon.Project(production.logicalId, {
-      name: production.name,
-      region: production.region,
-      pgVersion: production.pgVersion,
-      historyRetentionSeconds: production.historyRetentionSeconds,
-    }).pipe(RemovalPolicy.retain());
-    // Preview branches live in their own project, so a Neon key scoped to it can't reach prod's branch.
+    const { previews } = databases;
+    // Every preview's database is a branch of this project. Prod runs on its own server, in infra/host.
     const previewsUsEast = yield* Neon.Project(previews.logicalId, {
       name: previews.name,
       region: previews.region,
@@ -28,7 +22,6 @@ export default Alchemy.Stack(
       historyRetentionSeconds: previews.historyRetentionSeconds,
     }).pipe(RemovalPolicy.retain());
     return {
-      usEastProjectId: usEast.projectId,
       previewsUsEastProjectId: previewsUsEast.projectId,
     };
   }),

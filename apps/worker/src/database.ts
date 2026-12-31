@@ -1,6 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Neon from "@alchemy.run/neon";
 import { migrationsFolder } from "@stargrep/db/migrations";
+import type { databases } from "@stargrep/runtime/stage";
 import * as Alchemy from "alchemy";
 import * as Output from "alchemy/Output";
 import * as RemovalPolicy from "alchemy/RemovalPolicy";
@@ -27,32 +28,31 @@ const expiresIn = (days: number) =>
     Effect.map((now) => DateTime.formatIso(DateTime.add(DateTime.startOf(now, "day"), { days })).replace(".000Z", "Z")),
   );
 
-const StageBranch = Effect.gen(function* () {
-  const { database, retain } = yield* settings;
-  const project = yield* Neon.Project.ref(database.logicalId, {
-    stack: "StargrepDatabase",
-    stage: "shared",
-  });
-  const expiry = database.expiryDays === undefined ? {} : { expiresAt: yield* expiresIn(database.expiryDays) };
-  const endpoints =
-    database.compute === undefined
-      ? {}
-      : {
-          endpoints: [
-            {
-              type: "read_write" as const,
-              autoscalingLimitMinCu: database.compute.minCu,
-              autoscalingLimitMaxCu: database.compute.maxCu,
-            },
-          ],
-        };
+type Settings = Effect.Success<typeof settings>;
+type PreviewDatabase = Extract<Settings["database"], { readonly logicalId: string }>;
+
+const previewBranch = Effect.fn("previewBranch")(function* (database: PreviewDatabase) {
+  const project = yield* Neon.Project.ref(database.logicalId, { stack: "StargrepDatabase", stage: "shared" });
   return yield* Neon.Branch("Branch", {
     project,
     migrations: migrationsFolder,
     importFiles: [extensions],
-    ...expiry,
-    ...endpoints,
-  }).pipe(RemovalPolicy.retain(retain));
+    expiresAt: yield* expiresIn(database.expiryDays),
+  }).pipe(RemovalPolicy.destroy());
+});
+
+// Prod's database is the server in infra/host, which Cloudflare reaches through the tunnel infra/host.run.ts declares.
+const productionOrigin = Effect.fn("productionOrigin")(function* (database: typeof databases.production) {
+  const host = { stack: "StargrepHost", stage: "shared" };
+  const service = yield* Cloudflare.Connectivity.DirectoryService.ref("Postgres", host);
+  const password = yield* Alchemy.Random.ref("DatabasePassword", host);
+  return {
+    scheme: "postgres" as const,
+    serviceId: service.serviceId,
+    database: database.name,
+    user: database.user,
+    password: password.text,
+  };
 });
 
 // A 53-bit hash of a string, cyrb53, as 14 hex digits.
@@ -76,14 +76,27 @@ export const migrationsDigest = (hashes: Readonly<Record<string, string>>) => {
 };
 
 export const DatabaseMigrations = Effect.gen(function* () {
-  return (yield* Alchemy.ALCHEMY_DEV) ? "local" : Output.map((yield* StageBranch).migrationsHashes, migrationsDigest);
+  if (yield* Alchemy.ALCHEMY_DEV) return "local";
+  const { database } = yield* settings;
+  // scripts/host-migrate.ts has migrated prod by the time its Workers deploy, so nothing here has to wait.
+  if (!("logicalId" in database)) return "deployed first";
+  return Output.map((yield* previewBranch(database)).migrationsHashes, migrationsDigest);
 });
 
 export const Database = Effect.gen(function* () {
-  const origin = (yield* Alchemy.ALCHEMY_DEV) ? localPostgres : (yield* StageBranch).origin;
+  const { database } = yield* settings;
+  const connection = { dev: localPostgres, caching: { disabled: true } };
+  if (yield* Alchemy.ALCHEMY_DEV) {
+    return yield* Cloudflare.Hyperdrive.Connection("Database", { origin: localPostgres, ...connection });
+  }
+  if ("logicalId" in database) {
+    const { origin } = yield* previewBranch(database);
+    return yield* Cloudflare.Hyperdrive.Connection("Database", { origin, ...connection });
+  }
+  // The server takes 60 connections and keeps some for migrations, backups, and an operator.
   return yield* Cloudflare.Hyperdrive.Connection("Database", {
-    origin,
-    dev: localPostgres,
-    caching: { disabled: true },
+    origin: yield* productionOrigin(database),
+    originConnectionLimit: 40,
+    ...connection,
   });
 });

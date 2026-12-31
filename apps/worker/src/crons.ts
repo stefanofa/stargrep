@@ -23,8 +23,8 @@ import * as Trending from "./jobs/trending.ts";
 // minutes, so a repo goes out again within 10 minutes of its backoff ending, a repo due a metadata embedding gets it
 // within 10 minutes of the line having room, and a stale repo_facets row is projected within 10 minutes. The star check
 // probes the accounts due in StarCheck.settings, which counts on this period. All four run from this one handler on
-// the same minutes. Neon suspends a compute after 5 idle minutes, and a query at any other minute would
-// leave it no idle window, so the database would never scale to zero.
+// the same minutes. A preview's Neon compute suspends after 5 idle minutes, and a query at any other minute would leave
+// it no idle window, so it would never scale to zero.
 const sweepSchedule = "*/10 * * * *";
 // The backfill walks every repo whose icon was never checked or is due its 30-day refresh, a page per message. A chain
 // can outlast a day, so each run resumes the one chain where it stands rather than starting a second.

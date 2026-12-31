@@ -1,0 +1,167 @@
+# Encrypted backups in Cloudflare R2, away from this machine's provider. Every change ships within 5 minutes, so the
+# database can be restored as it was at any moment of the last two weeks.
+{ config, pkgs, ... }:
+let
+  postgres = config.services.postgresql.finalPackage;
+  dataDir = config.services.postgresql.dataDir;
+  credentials = "/var/lib/stargrep-secrets/backup.env";
+  pgbackrest = "${pkgs.pgbackrest}/bin/pgbackrest --stanza=stargrep";
+  record = name: ''
+    psql -qd stargrep -v ON_ERROR_STOP=1 -c "insert into ops.checks (name, passed_at) values ('${name}', now())
+      on conflict (name) do update set passed_at = excluded.passed_at"
+  '';
+  job = {
+    after = [
+      "stargrep-database.service"
+      "network-online.target"
+    ];
+    wants = [ "network-online.target" ];
+    unitConfig.ConditionPathExists = credentials;
+    path = [ postgres ];
+    serviceConfig = {
+      Type = "oneshot";
+      User = "postgres";
+      EnvironmentFile = credentials;
+      Nice = 10;
+      CPUWeight = 20;
+      IOWeight = 20;
+    };
+  };
+in
+{
+  environment.systemPackages = [ pkgs.pgbackrest ];
+  # The bucket's name, its endpoint, and every secret come from the credentials file.
+  environment.etc."pgbackrest/pgbackrest.conf".text = ''
+    [global]
+    repo1-type=s3
+    repo1-path=/stargrep
+    repo1-s3-region=auto
+    repo1-s3-uri-style=path
+    repo1-cipher-type=aes-256-cbc
+    repo1-retention-full=2
+    repo1-bundle=y
+    repo1-block=y
+    compress-type=zst
+    compress-level=3
+    process-max=3
+    archive-async=y
+    spool-path=/var/lib/pgbackrest
+    log-level-console=info
+    log-level-file=off
+    lock-path=/run/pgbackrest
+    # When R2 stays unreachable, drops changes not yet shipped rather than fill the disk and stop the database.
+    archive-push-queue-max=8GB
+    start-fast=y
+
+    [stargrep]
+    pg1-path=${dataDir}
+    pg1-socket-path=/run/postgresql
+  '';
+
+  systemd.tmpfiles.rules = [
+    "d /var/lib/pgbackrest 0700 postgres postgres"
+    "d /run/pgbackrest 0700 postgres postgres"
+    "d /var/lib/stargrep-secrets 0700 root root"
+  ];
+
+  services.postgresql.settings = {
+    archive_mode = "on";
+    archive_command = "${pgbackrest} archive-push %p";
+    archive_timeout = "5min";
+  };
+  systemd.services.postgresql.serviceConfig = {
+    EnvironmentFile = "-${credentials}";
+    ReadWritePaths = [
+      "/var/lib/pgbackrest"
+      "/run/pgbackrest"
+    ];
+  };
+
+  # Opens the backup repository, which must exist before Postgres can ship its first change, and the table the daily check
+  # in GitHub Actions reads over the same connection migrations use.
+  systemd.services.stargrep-backup-setup = pkgs.lib.recursiveUpdate job {
+    requires = [ "stargrep-database.service" ];
+    wantedBy = [ "multi-user.target" ];
+    script = ''
+      # Creating it takes a lock that an upload in progress holds, so it happens only once.
+      ${pgbackrest} repo-ls archive/stargrep/archive.info | grep -q . || ${pgbackrest} stanza-create
+      psql -qd stargrep -v ON_ERROR_STOP=1 <<'SQL'
+      create schema if not exists ops;
+      create table if not exists ops.checks (name text primary key, passed_at timestamptz not null, used int);
+      grant usage on schema ops to stargrep;
+      grant select on ops.checks to stargrep;
+      SQL
+    '';
+    serviceConfig.RemainAfterExit = true;
+  };
+
+  systemd.services.stargrep-disk = job // {
+    script = ''
+      used=$(df --output=pcent / | tail -1 | tr -dc 0-9)
+      psql -qd stargrep -v ON_ERROR_STOP=1 -c "insert into ops.checks (name, passed_at, used) values ('disk', now(), $used)
+        on conflict (name) do update set passed_at = excluded.passed_at, used = excluded.used"
+    '';
+  };
+  systemd.timers.stargrep-disk = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "*:0/30";
+      Persistent = true;
+    };
+  };
+
+  # Runs after an update went through, so the daily check notices when they stop.
+  systemd.services.nixos-upgrade.serviceConfig.ExecStartPost = "+${pkgs.writeShellScript "record-update" ''
+    ${pkgs.util-linux}/bin/runuser -u postgres -- ${postgres}/bin/${pkgs.lib.trim (record "update")}
+  ''}";
+
+  systemd.services.stargrep-backup = job // {
+    script = ''
+      # A full copy on Sundays, and what changed since the last backup on the other days.
+      ${pgbackrest} --type=$([ "$(date +%u)" = 7 ] && echo full || echo incr) backup
+      ${record "backup"}
+    '';
+  };
+  systemd.timers.stargrep-backup = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "08:00";
+      Persistent = true;
+    };
+  };
+
+  # A backup counts once it has been restored. This one restores the newest into a spare folder, starts a second Postgres
+  # on it with no network, and reads the repos table through.
+  systemd.services.stargrep-restore-check = job // {
+    script = ''
+      target=/var/lib/pgbackrest/restore-check
+      cleanup() { pg_ctl -D "$target" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$target"; }
+      trap cleanup EXIT
+      cleanup
+      mkdir -m 700 "$target"
+      ${pgbackrest} --pg1-path="$target" --type=immediate --target-action=promote --archive-mode=off restore
+      cat > "$target/postgresql.conf" <<CONF
+      listen_addresses = '''
+      unix_socket_directories = '$target'
+      port = 5499
+      shared_buffers = 64MB
+      max_connections = 60
+      max_worker_processes = 12
+      archive_mode = off
+      CONF
+      echo "local all postgres peer" > "$target/pg_hba.conf"
+      pg_ctl -D "$target" -w -t 1800 -l /dev/stderr start
+      rows=$(psql -h "$target" -p 5499 -d stargrep -Atc "select count(owner) from repos")
+      echo "restored repos: $rows"
+      [ "$rows" -gt 0 ]
+      ${record "restore"}
+    '';
+  };
+  systemd.timers.stargrep-restore-check = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "Mon 12:00";
+      Persistent = true;
+    };
+  };
+}
