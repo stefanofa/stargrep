@@ -5,7 +5,7 @@ import * as Neon from "@alchemy.run/neon";
 import { aiProvider } from "@stargrep/runtime/ai-key";
 import { stackName } from "@stargrep/runtime/stage";
 import { Website } from "@stargrep/web/website";
-import { ZoneRateLimit } from "@stargrep/web/zone-rate-limit";
+import { ZoneRules } from "@stargrep/web/zone-rules";
 import Worker from "@stargrep/worker";
 import DebugWorker, { DebugToken } from "@stargrep/worker/debug";
 import { settings, withStageConfig } from "@stargrep/worker/stage";
@@ -19,10 +19,10 @@ export const app = Effect.gen(function* () {
   const { stage, production, debug: hasDebug } = yield* settings;
   const worker = yield* Worker;
   const web = yield* Website;
-  // In prod a zone route serves the web Worker on the main Worker's hostname, so it has no URL of its own. The rate
-  // limit is the zone's and counts every hostname on it, previews' too, so only prod declares it.
+  // In prod a zone route serves the web Worker on the main Worker's hostname, so it has no URL of its own. The rules
+  // are the zone's and read every hostname on it, previews' too, so only prod declares them.
   if (production) {
-    yield* ZoneRateLimit;
+    yield* ZoneRules;
     return { url: worker.url, webUrl: worker.url };
   }
   if (!hasDebug) return { url: worker.url, webUrl: web.url };
