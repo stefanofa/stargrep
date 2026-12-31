@@ -62,6 +62,8 @@ export class Website extends Cloudflare.Website.Vite<Website>()(
       rootDir: new URL(".", import.meta.url).pathname,
       memo: { include: ["**/*", "../../packages/*/src/**", "../../packages/*/package.json"], lockfile: true },
       placement,
+      // Cloudflare answers from its cache before it runs the Worker. server/edge-cache.ts decides what it may keep.
+      cache: { enabled: true },
       dev: { port: 1340 },
       observability,
       ...stageHosting(stage).web,

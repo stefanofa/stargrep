@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Session } from "../lib/page-data.ts";
 import { canonicalLinks, previewMeta, siteTitle } from "../lib/preview.ts";
 import { api, type Trending, type TrendingPeriod } from "../lib/rpc.ts";
+import { sharedPage } from "../lib/shared-page.ts";
 import { periodWords, spanOf, trendingHead } from "../lib/trending.ts";
 import { DiscoverHead, discoverBody } from "./discover-pages.ts";
 import { ListedPanel, useOpenListed } from "./listed-panel.tsx";
@@ -29,6 +30,7 @@ export const trendingPage = async (period: TrendingPeriod, session: Session | un
   return {
     period,
     first,
+    headers: first.kind === "found" ? sharedPage : undefined,
     head: { meta: previewMeta(session.site, { ...words, path }), links: canonicalLinks(session.site, path) },
   };
 };

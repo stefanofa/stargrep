@@ -6,6 +6,7 @@ import type { Site } from "./preview.ts";
 import type { LibraryRepo, MonthlyPicks, PublicConfig, SearchResult, SyncStatus, Viewer } from "./rpc.ts";
 import type { Params } from "./search-params.ts";
 import type { SearchView } from "./search-state.ts";
+import type { sharedPage } from "./shared-page.ts";
 import type { Refusal } from "./trouble.ts";
 
 // An answer by meaning the server painted. A stale one is a search answer the server read from the API's answer cache
@@ -73,6 +74,7 @@ export interface LandingData {
   readonly kind: "landing";
   readonly site: Site;
   readonly example: Example;
+  readonly headers: typeof sharedPage | undefined;
 }
 
 // What / and /{login} show. Signed in, / is the viewer's own stars page.

@@ -2,7 +2,8 @@
 // the in-process API client and TanStack's SSR handler, with fake services behind the API. A test runs this in its own
 // process with SSR set, so the server's module state never leaks into the hydrating browser, and sends it one request at
 // a time. A request's env holds for its render alone. With
-// STARGREP_API_FAILURE set, the API's config call fails with that message, so the session loader fails. With
+// STARGREP_API_FAILURE set, the API's config call fails with that message, so the session loader fails, and with
+// STARGREP_LIST_FAILURE set, its people call does, which the people page shows without failing. With
 // STARGREP_PAGE_FAILURE set, the page loader fails with that message after the session loaded. With
 // STARGREP_CACHED_SEARCH set to JSON such as {"q":"phone automation","minutesAgo":6}, the API's answer cache holds the
 // demo's planned answer for q, stored that long before the render. STARGREP_HEADER_STARS sets the header's GitHub star
@@ -25,10 +26,12 @@ const render = async ({ path, cookie }: RenderRequest) => {
   // The Worker's app module binds Cloudflare's env. The page path needs its API handler, and a cache that keeps nothing
   // unless the test filled it before the render.
   const failure = process.env.STARGREP_API_FAILURE;
+  const listFailure = process.env.STARGREP_LIST_FAILURE;
   const starsHeld = process.env.STARGREP_HELD_STARS !== undefined;
   const answer = (incoming: Request) => {
     const { pathname } = new URL(incoming.url);
     if (failure !== undefined && pathname === "/rpc/config") return Promise.reject(new Error(failure));
+    if (listFailure !== undefined && pathname === "/rpc/people") return Promise.reject(new Error(listFailure));
     if (starsHeld && pathname === "/rpc/stars") return new Promise<never>(() => {});
     return serveApi(incoming);
   };
@@ -71,8 +74,12 @@ const render = async ({ path, cookie }: RenderRequest) => {
   );
 
   const handler = createRequestHandler({ request, createRouter: () => createRouter({ routeTree, isServer: true }) });
-  const response = await handler(({ router, responseHeaders }) =>
-    renderRouterToString({ router, responseHeaders, children: <RouterServer router={router} /> }),
+  const { withEdgeCache } = await import("../src/server/edge-cache.ts");
+  const response = withEdgeCache(
+    request,
+    await handler(({ router, responseHeaders }) =>
+      renderRouterToString({ router, responseHeaders, children: <RouterServer router={router} /> }),
+    ),
   );
   return {
     status: status ?? response.status,
@@ -82,6 +89,7 @@ const render = async ({ path, cookie }: RenderRequest) => {
     searched,
     headers,
     cacheControl: response.headers.get("cache-control"),
+    edge: [response.headers.get("cloudflare-cdn-cache-control"), response.headers.get("vary")],
   };
 };
 
