@@ -149,8 +149,15 @@ const make = Effect.fnUntraced(function* (embedsMetadata: boolean) {
     const pending = written.flatMap((entry) => entry.pending);
     yield* db.repos.markUserStarred(account.id);
     if (Arr.isReadonlyArrayNonEmpty(pending)) {
-      const paidBy = request.userId === undefined ? {} : { userId: request.userId };
-      yield* queue.send(pending.map((repoId) => ({ repoId, ...paidBy })));
+      // Admission stamps the time on every sync a person asks for, so one without it, such as the star check's, has
+      // nobody waiting.
+      const origin =
+        request.userId !== undefined
+          ? { userId: request.userId }
+          : request.requestedAt === undefined
+            ? { background: true }
+            : {};
+      yield* queue.send(pending.map((repoId) => ({ repoId, ...origin })));
     }
 
     const snapshotReady = !pages.some((page) => page.stopped) && Option.isSome(countBefore);

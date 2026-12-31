@@ -222,12 +222,14 @@ const batchApi = (provider: AiProvider["Service"], model: string) => {
     return started;
   });
 
-  const status = (batchId: string) =>
+  const checkStatus = (batchId: string) =>
     Effect.tryPromise({
       try: (abortSignal) => provider.experimental_batch().doGetBatchStatus({ batchId, abortSignal }),
       catch: (cause) => (statusOf(cause) === 404 ? new BatchNotFound() : fromSdkError("generate", model)(cause)),
-    }).pipe(
-      Effect.timeoutOrElse({ duration: statusDeadline, orElse: () => Effect.fail(timedOut(statusDeadline)) }),
+    }).pipe(Effect.timeoutOrElse({ duration: statusDeadline, orElse: () => Effect.fail(timedOut(statusDeadline)) }));
+
+  const status = (batchId: string) =>
+    checkStatus(batchId).pipe(
       Effect.retry({ ...pollRetry, while: (error) => error._tag !== "BatchNotFound" && pollRetry.while(error) }),
     );
 
@@ -299,6 +301,17 @@ const batchApi = (provider: AiProvider["Service"], model: string) => {
 
   const submit = (request: Batches.BatchRequest) => Effect.map(start(request), (started) => started.batchId);
 
+  const finished = Effect.fn("Gateway.batchFinished")((batchId: string) =>
+    checkStatus(batchId).pipe(
+      Effect.retry({
+        ...batchCallRetry,
+        while: (error) => error._tag !== "BatchNotFound" && batchCallRetry.while(error),
+      }),
+      Effect.map((current) => current.status !== "pending"),
+      Effect.catchTags({ BatchNotFound: () => Effect.succeed(true) }),
+    ),
+  );
+
   const collect = Effect.fn("Gateway.collectBatch")(function* (batchId: string, size: number) {
     const finished = yield* poll(batchId).pipe(
       Effect.map((current): BatchStatus | null => current),
@@ -308,7 +321,7 @@ const batchApi = (provider: AiProvider["Service"], model: string) => {
     return yield* read(batchId, finished, size);
   });
 
-  return { run, submit, collect };
+  return { run, submit, finished, collect };
 };
 
 export interface TextOptions {
@@ -423,8 +436,8 @@ export const layerBatches = (model: string) =>
     Effect.andThen(
       Effect.sync(silenceSdkWarnings),
       AiProvider.useSync((provider) => {
-        const { submit, collect } = batchApi(provider, model);
-        return Batches.Batches.of({ provider: "gateway", model, submit, collect });
+        const { submit, finished, collect } = batchApi(provider, model);
+        return Batches.Batches.of({ provider: "gateway", model, submit, finished, collect });
       }),
     ),
   );

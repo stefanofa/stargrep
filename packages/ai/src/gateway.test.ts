@@ -810,6 +810,22 @@ describe("gateway batch", () => {
         const batches = yield* Batches.Batches;
         expect(yield* batches.collect("job_9", 1)).toEqual(Batches.Collected.Unknown({ batchId: "job_9" }));
         expect(fake.calls.status).toBe(1);
+        expect(yield* batches.finished("job_9")).toBe(true);
+      }),
+    );
+  });
+
+  it.effect("says once whether a batch finished, without waiting for one that runs", () => {
+    const fake = fakeBatch({
+      items: [],
+      status: (call) => Promise.resolve({ status: call === 1 ? ("pending" as const) : ("completed" as const) }),
+    });
+    return viaBatches(
+      fake,
+      Effect.gen(function* () {
+        const batches = yield* Batches.Batches;
+        expect([yield* batches.finished("job_1"), yield* batches.finished("job_1")]).toEqual([false, true]);
+        expect(fake.calls.status).toBe(2);
       }),
     );
   });

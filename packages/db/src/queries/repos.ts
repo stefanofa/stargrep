@@ -35,6 +35,7 @@ import {
   iconSource,
   metadataEmbeddingDue,
   pendingEnrichment,
+  readingState,
   repoIconChecks,
   repoMetrics,
   repos,
@@ -407,6 +408,8 @@ export interface Queries {
   readonly settleFailures: (settled: LeaseFailures) => Effect.Effect<void, DbQueryFailed>;
   // The repos the sweep sends, in the order the summary cap spends in.
   readonly sweepable: (query: SweepQuery) => Effect.Effect<ReadonlyArray<RepoId>, DbQueryFailed | DbRowInvalid>;
+  // The repos among these whose reading state is unread, which a library shows as still loading.
+  readonly unread: (ids: ReadonlyArray<RepoId>) => Effect.Effect<ReadonlyArray<RepoId>, DbQueryFailed | DbRowInvalid>;
   // These repos in the order the summary cap spends in, as their rows stand now.
   readonly inSummaryOrder: (
     ids: ReadonlyArray<RepoId>,
@@ -989,6 +992,16 @@ export const make = Effect.fn("Db.repos.make")(function* (configuredModel: Embed
           .limit(limit),
       ).pipe(
         Effect.flatMap(decodeIds("repos.sweepable")),
+        Effect.map((rows) => rows.map((row) => row.id)),
+      ),
+    unread: (ids) =>
+      run("repos.unread", (db) =>
+        db
+          .select({ id: repos.id })
+          .from(repos)
+          .where(sql`${repos.id} = any(${sql.param([...ids])}::bigint[]) and ${readingState(repos)} = 'unread'`),
+      ).pipe(
+        Effect.flatMap(decodeIds("repos.unread")),
         Effect.map((rows) => rows.map((row) => row.id)),
       ),
     inSummaryOrder: (ids) =>

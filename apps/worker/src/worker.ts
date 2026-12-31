@@ -79,6 +79,7 @@ export default class Worker extends Cloudflare.Worker<Worker>()(
       userGates,
       ai: yield* Effect.orDie(Layers.aiModels),
       summaryAllowance: yield* Effect.orDie(Layers.summaryAllowance),
+      summaryBatches: yield* Effect.orDie(Layers.summaryBatches),
       adopted: yield* Ref.make(false),
     });
     const observed = observe(yield* Effect.orDie(AnalyticsLayer.stage));

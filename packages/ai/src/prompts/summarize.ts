@@ -224,7 +224,7 @@ export const summarize = (repo: RepoFacts) => summarizePrompted(promptOf(repo));
 // The provider batch request for these prompts, in order, as the prefill stores and sends it.
 export const batchRequest = (
   model: string,
-  prompts: ReadonlyArray<Prompted>,
+  prompts: ReadonlyArray<Pick<Prompted, "text">>,
   level: TextGeneration.Reasoning = reasoning,
 ): BatchRequest => ({
   model,

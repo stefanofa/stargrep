@@ -614,7 +614,7 @@ const fixture = () => {
       }),
     );
 
-    test.effect("queues the repos of a sync a signed-in user started for enrichment on that user's token", () =>
+    test.effect("queues a user's repos on their token, a visitor's to be read now, and nobody's as background", () =>
       Effect.gen(function* () {
         yield* reset();
         users.set("ada", { id: 7, login: "ada" });
@@ -622,13 +622,20 @@ const fixture = () => {
         const starSync = yield* StarSync.StarSync;
         const userId = UserId.make("user-grace");
         yield* starSync.syncLogin({ login: "ada" as Login, mode: "incremental", userId });
-        expect(sent.map((message) => message.userId)).toEqual([userId, userId, userId]);
+        expect(sent.map(({ repoId, ...origin }) => origin)).toEqual([{ userId }, { userId }, { userId }]);
 
         yield* reset();
         users.set("ada", { id: 7, login: "ada" });
         lists.set("ada", newestFirst(2));
+        yield* starSync.syncLogin({ login: "ada" as Login, mode: "incremental", requestedAt: yield* DateTime.now });
+        expect(sent.map(({ repoId, ...origin }) => origin)).toEqual([{}, {}]);
+
+        // The star check's syncs carry no request time.
+        yield* reset();
+        users.set("ada", { id: 7, login: "ada" });
+        lists.set("ada", newestFirst(1));
         yield* starSync.syncLogin({ login: "ada" as Login, mode: "incremental" });
-        expect(sent.map((message) => "userId" in message)).toEqual([false, false]);
+        expect(sent.map(({ repoId, ...origin }) => origin)).toEqual([{ background: true }]);
       }),
     );
 

@@ -25,10 +25,12 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { IconQueue, iconRequest, needsIconCheck } from "../icons/icon-queue.ts";
 import * as RepoKnowledge from "../knowledge/repo-knowledge.ts";
+import * as BatchManifests from "./batch-manifests.ts";
 import * as BlobStore from "./blob-store.ts";
 import * as EnrichRetry from "./enrich-retry.ts";
 import * as MetadataEmbeddings from "./metadata-embeddings.ts";
 import * as SummaryAllowance from "./summary-allowance.ts";
+import * as SummaryBatches from "./summary-batches.ts";
 
 export interface Summary {
   readonly summary: string;
@@ -65,6 +67,8 @@ export type Enrichment = Data.TaggedEnum<{
   // The summary policy holds its summary back. It waits on its metadata embedding, off the enrichment sweep, until it
   // gains stars or a signed-in user stars it.
   Unwanted: { readonly id: RepoId };
+  // No person waits for its summary, so the next batch asks for it.
+  Batched: { readonly id: RepoId };
   Stale: { readonly id: RepoId };
   Failed: { readonly id: RepoId; readonly error: EnrichRepoError };
   Summarized: { readonly id: RepoId; readonly summary: Summary };
@@ -125,6 +129,7 @@ const failureOf = (outcome: Enrichment): Option.Option<Failure> =>
     Backoff: () => Option.none(),
     Capped: () => Option.none(),
     Unwanted: () => Option.none(),
+    Batched: () => Option.none(),
     Stale: () => Option.none(),
     Summarized: () => Option.none(),
     Embedded: () => Option.none(),
@@ -132,10 +137,10 @@ const failureOf = (outcome: Enrichment): Option.Option<Failure> =>
 
 const repoFailed = (outcome: Enrichment): boolean => Option.exists(failureOf(outcome), (failure) => failure.counts);
 
-// A repo the cap deferred, the policy holds back, or whose attempt failed still waits for its summary, so it is embedded
-// from its metadata.
+// A repo the cap deferred, the policy holds back, a batch will answer, or whose attempt failed still waits for its
+// summary, so it is embedded from its metadata.
 const waitsForSummary = (outcome: Enrichment): boolean =>
-  outcome._tag === "Capped" || outcome._tag === "Unwanted" || outcome._tag === "Failed";
+  outcome._tag === "Capped" || outcome._tag === "Unwanted" || outcome._tag === "Batched" || outcome._tag === "Failed";
 
 const logFailures = (outcomes: ReadonlyArray<Enrichment>) =>
   Effect.forEach(
@@ -150,10 +155,18 @@ const logFailures = (outcomes: ReadonlyArray<Enrichment>) =>
 
 export type EnrichRepoAbort = DbQueryFailed | DbRowInvalid | EmbeddingModelMismatch | GitHubError;
 
+export interface EnrichOptions {
+  // No person waits for these repos, so their summaries go to the next batch where the stage has one.
+  readonly background?: boolean;
+}
+
 export class EnrichRepo extends Context.Service<
   EnrichRepo,
   {
-    readonly enrichRepos: (ids: ReadonlyArray<RepoId>) => Effect.Effect<ReadonlyArray<Enrichment>, EnrichRepoAbort>;
+    readonly enrichRepos: (
+      ids: ReadonlyArray<RepoId>,
+      options?: EnrichOptions,
+    ) => Effect.Effect<ReadonlyArray<Enrichment>, EnrichRepoAbort>;
   }
 >()("@stargrep/core/repos/enrich-repo/EnrichRepo") {}
 
@@ -276,6 +289,7 @@ const make = Effect.gen(function* () {
   const textGeneration = yield* TextGeneration.TextGeneration;
   const icons = yield* IconQueue;
   const allowance = yield* SummaryAllowance.SummaryAllowance;
+  const summaryBatches = yield* SummaryBatches.SummaryBatches;
 
   // One read per file, in order. A README that cannot be read fails only its own repo.
   const readmes = Effect.fn("EnrichRepo.readmes")(function* (files: ReadonlyArray<ReadmeFile>) {
@@ -443,10 +457,11 @@ const make = Effect.gen(function* () {
   // and a repo the cap refuses keeps its lease until the cap has room, so the sweep sends it again then. Failed calls
   // are settled while the attempt still holds their leases, then the saved repos are projected together, taking the
   // vocabulary locks once for the chunk. It returns the summaries to embed, and as settled the held and capped repos and
-  // every failed answer, which settleFailures has recorded.
+  // every failed answer, which settleFailures has recorded. Background repos the cap allows go to the next batch instead.
   const summarizeAll = Effect.fn("EnrichRepo.summarizeAll")(function* (
     jobs: ReadonlyArray<Job>,
     projector: RepoKnowledge.Projector,
+    background: boolean,
   ) {
     const stored = jobs.flatMap((job) => (job.work._tag === "Embed" ? [{ job, summary: job.work.summary }] : []));
     const due = jobs.flatMap((job) => (job.work._tag === "Summarize" ? [{ job, facts: job.work.prompt }] : []));
@@ -461,8 +476,12 @@ const make = Effect.gen(function* () {
     const { allowed: asked, capped } = yield* allowance.take(ranked);
     const waiting = Option.match(capped, { onNone: () => [], onSome: ({ repos }) => repos.map(({ job }) => job.id) });
     if (Option.isSome(capped)) yield* db.repos.defer({ ids: waiting, until, retryAt: capped.value.until });
+    const items = background
+      ? asked.map(({ job, facts }) => BatchManifests.itemOf(job.facts, job.inputHash, facts.readme))
+      : [];
+    const batched = background && (yield* summaryBatches.gather(items, until));
     const [answered, ended] = Arr.separate(
-      yield* Summarize.summarizeBatch(asked, ({ facts }) => facts).pipe(
+      yield* Summarize.summarizeBatch(batched ? [] : asked, ({ facts }) => facts).pipe(
         Stream.mapEffect(([{ job }, answer]) => keepSummary(job, answer, until), {
           concurrency: saveConcurrency,
           unordered: true,
@@ -487,6 +506,7 @@ const make = Effect.gen(function* () {
       settled: [
         ...held.map(({ job }) => Enrichment.Backoff({ id: job.id })),
         ...waiting.map((id) => Enrichment.Capped({ id })),
+        ...(batched ? asked.map(({ job }) => Enrichment.Batched({ id: job.id })) : []),
         ...ended,
       ],
     };
@@ -536,9 +556,10 @@ const make = Effect.gen(function* () {
   const enrichChunk = Effect.fn("EnrichRepo.enrichChunk")(function* (
     ids: ReadonlyArray<RepoId>,
     projector: RepoKnowledge.Projector,
+    background: boolean,
   ) {
     const [jobs, skipped] = Arr.separate(yield* plan(ids));
-    const { embeddable, settled } = yield* summarizeAll(jobs, projector);
+    const { embeddable, settled } = yield* summarizeAll(jobs, projector, background);
     const embedded = (yield* Effect.forEach(Arr.chunksOf(embeddable, embedBatchSize), embedChunk))
       .flat()
       .map(Result.merge);
@@ -557,16 +578,23 @@ const make = Effect.gen(function* () {
     return outcomes;
   });
 
-  const enrichRepos = Effect.fn("EnrichRepo.enrichRepos")(function* (ids: ReadonlyArray<RepoId>) {
+  const enrichRepos = Effect.fn("EnrichRepo.enrichRepos")(function* (
+    ids: ReadonlyArray<RepoId>,
+    options: EnrichOptions = {},
+  ) {
     // One projector for the run, so its chunks read the vocabulary rules again only when a decision lands.
     const projector = yield* RepoKnowledge.projector.pipe(Effect.provideService(Db.Db, db));
     // Sorting keeps each chunk's contents the same from run to run. A rerun after a dead batch run's lease has run out
     // then sends the same batch request, and the Gateway's idempotency key can find the job that run already paid for. A
     // rerun inside the lease skips the repos it holds.
     const chunks = Arr.chunksOf(Arr.sort(Arr.dedupe(ids), Order.Number), batchSize);
-    const outcomes = yield* Effect.forEach(chunks, (chunk) => enrichChunk(chunk, projector), {
-      concurrency: batchConcurrency,
-    });
+    const outcomes = yield* Effect.forEach(
+      chunks,
+      (chunk) => enrichChunk(chunk, projector, options.background ?? false),
+      {
+        concurrency: batchConcurrency,
+      },
+    );
     const byId = new Map<number, Enrichment>(outcomes.flat().map((outcome) => [outcome.id, outcome]));
     return yield* Effect.forEach(ids, (id) => Effect.orDie(Effect.fromNullishOr(byId.get(id))));
   });

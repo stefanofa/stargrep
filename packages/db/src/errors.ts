@@ -38,6 +38,7 @@ export const Operation = Schema.Literals([
   "repos.recordEnrichFailures",
   "repos.sweepable",
   "repos.inSummaryOrder",
+  "repos.unread",
   "repos.lease",
   "repos.settleFailures",
   "repos.defer",

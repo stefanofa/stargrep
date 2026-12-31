@@ -14,9 +14,9 @@ import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as TestClock from "effect/testing/TestClock";
+import * as BatchManifests from "./batch-manifests.ts";
 import * as BlobStore from "./blob-store.ts";
 import { embeddingModel, fixture, query, range, ref, run, tally } from "./prefill.fixture.ts";
-import * as Prefill from "./prefill.ts";
 
 const oidOf = (text: string) =>
   Effect.map(blobOid(new TextEncoder().encode(text)), ObjectId.make).pipe(Effect.provide(Digest.layerWebCrypto));
@@ -98,7 +98,7 @@ const database = TestDatabase.layerMemory({ embeddingModel });
               readme: yield* blobs.get(BlobStore.readmeKey(remote.readmeOid)),
               repo: yield* query("select readme_oid, input_hash, summary_input_hash from repos where id = 8101"),
               manifest,
-              request: yield* blobs.get(Prefill.requestObjectKey(manifest?.request_key ?? "")),
+              request: yield* blobs.get(BatchManifests.objectKeys.requests(manifest?.request_key ?? "")),
               reads: stack.readmeReads(),
             };
           }).pipe(Effect.provide(Layer.fresh(stack.layer(database))));

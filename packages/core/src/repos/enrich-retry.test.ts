@@ -66,6 +66,25 @@ it.layer(Layer.merge(TestDatabase.layerMemory({ embeddingModel }), queue.layer),
       }),
     );
 
+    it.effect("marks a repo background only when no library shows it as still loading", () =>
+      Effect.gen(function* () {
+        yield* reset([1, 2, 3]);
+        const { query } = yield* TestDatabase.TestDatabase;
+        yield* query("update repos set summary_deferred = true where id = 2");
+        yield* query(
+          "update repos set summary = 's', summary_recipe = 0, embedding = array_fill(1, array[1024])::halfvec, embedding_model = $1, embedding_source = 'summary' where id = 3",
+          [embeddingModel],
+        );
+        const before = queue.sent.length;
+        yield* EnrichRetry.sweep();
+        expect(queue.sent.slice(before).toSorted((a, b) => a.repoId - b.repoId)).toEqual([
+          { repoId: repoId(1) },
+          { repoId: repoId(2), background: true },
+          { repoId: repoId(3), background: true },
+        ]);
+      }),
+    );
+
     it.effect("waits out each backoff, then stops sending a repo once it reaches the cap", () =>
       Effect.gen(function* () {
         yield* reset([7]);

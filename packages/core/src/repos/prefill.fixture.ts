@@ -25,6 +25,7 @@ import * as EnrichRepo from "./enrich-repo.ts";
 import * as EnrichRetry from "./enrich-retry.ts";
 import * as Prefill from "./prefill.ts";
 import * as SummaryAllowance from "./summary-allowance.ts";
+import * as SummaryBatches from "./summary-batches.ts";
 
 export const embeddingModel = Schema.decodeSync(EmbeddingModelId)("fake/hash-embedding");
 const oid = (n: number) => Schema.decodeSync(ObjectId)(String(n).padStart(40, "c"));
@@ -187,7 +188,7 @@ export const fixture = () => {
     Layer.provideMerge(
       Layer.merge(Prefill.layer, EnrichRepo.layer),
       Layer.provideMerge(
-        SummaryAllowance.layerMetered,
+        Layer.merge(SummaryAllowance.layerMetered, SummaryBatches.layer),
         Layer.mergeAll(
           database,
           github.layer,

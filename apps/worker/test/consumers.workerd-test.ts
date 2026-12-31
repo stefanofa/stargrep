@@ -657,6 +657,7 @@ describe("enrichment outcome table", () => {
     Backoff: [[EnrichRepo.Enrichment.Backoff({ id: repoId(10) }), "ack"]],
     Capped: [[EnrichRepo.Enrichment.Capped({ id: repoId(11) }), "ack"]],
     Unwanted: [[EnrichRepo.Enrichment.Unwanted({ id: repoId(12) }), "ack"]],
+    Batched: [[EnrichRepo.Enrichment.Batched({ id: repoId(13) }), "ack"]],
     Stale: [[EnrichRepo.Enrichment.Stale({ id: repoId(5) }), "retry"]],
     Failed: [
       [EnrichRepo.Enrichment.Failed({ id: repoId(6), error: timeout }), "retry"],
@@ -680,7 +681,7 @@ describe("enrichment outcome table", () => {
       rows.map(([outcome]) => ({ repoId: outcome.id })),
     );
     const layer = Layer.mock(EnrichRepo.EnrichRepo, {
-      enrichRepos: () => Effect.succeed(rows.map(([outcome]) => outcome)),
+      enrichRepos: (ids) => Effect.succeed(rows.flatMap(([outcome]) => (ids.includes(outcome.id) ? [outcome] : []))),
     });
     const result = await run(
       Settle.processBatch(EnrichRepoConsumer.pipeline(layer), queues, batch.messages).pipe(

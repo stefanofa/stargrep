@@ -48,6 +48,7 @@ const defaults = {
     getMany: unexpected("repos.getMany"),
     recordEnrichFailures: unexpected("repos.recordEnrichFailures"),
     sweepable: unexpected("repos.sweepable"),
+    unread: unexpected("repos.unread"),
     inSummaryOrder: unexpected("repos.inSummaryOrder"),
     lease: unexpected("repos.lease"),
     settleFailures: unexpected("repos.settleFailures"),
