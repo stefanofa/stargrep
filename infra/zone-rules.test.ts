@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { Credentials } from "@alchemy.run/cloudflare/Credentials";
-import { apiRateLimitRuleset } from "@stargrep/web/zone-rate-limit";
+import { apiRateLimitRuleset } from "@stargrep/web/zone-rules";
 import { zone } from "@stargrep/worker/domain";
 import * as Provider from "alchemy/Provider";
 import * as Effect from "effect/Effect";
@@ -66,7 +66,7 @@ const sentByProdDeploy = async () => {
   return sent;
 };
 
-describe("zone rate limit", () => {
+describe("zone rules", () => {
   test("prod's deploy replaces the zone's http_ratelimit entrypoint with one Free plan rule", async () => {
     expect(await sentByProdDeploy()).toEqual([
       {
@@ -101,6 +101,11 @@ describe("zone rate limit", () => {
     const prod = await Effect.runPromise(declare("prod", prodEnv));
     expect(prod.resources.Zone).toMatchObject({ Type: "Cloudflare.Zone.Zone", RemovalPolicy: "retain" });
     expect(prod.resources.ApiRateLimit).toMatchObject({ Type: "Cloudflare.Ruleset.Ruleset" });
+    // The check lets verified bots through, so the rule that blocks one of them has to come first.
+    expect(prod.resources.Filters).toMatchObject({
+      Type: "Cloudflare.Ruleset.Ruleset",
+      Props: { phase: "http_request_firewall_custom", rules: [{ action: "block" }, { action: "managed_challenge" }] },
+    });
     const preview = await Effect.runPromise(declare("pr-7", previewEnv));
     const zoneTypes = ["Cloudflare.Zone.Zone", "Cloudflare.Ruleset.Ruleset"];
     expect(Object.values(preview.resources).filter((resource) => zoneTypes.includes(resource.Type))).toEqual([]);
