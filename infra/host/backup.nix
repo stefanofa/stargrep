@@ -4,7 +4,7 @@
 { config, pkgs, ... }:
 let
   postgres = config.services.postgresql.finalPackage;
-  dataDir = config.services.postgresql.dataDir;
+  inherit (config.services.postgresql) dataDir settings;
   credentials = "/var/lib/stargrep-secrets/backup.env";
   pgbackrest = "${pkgs.pgbackrest}/bin/pgbackrest --stanza=stargrep";
   record = name: ''
@@ -73,8 +73,6 @@ in
     log-level-console=info
     log-level-file=off
     lock-path=/run/pgbackrest
-    # When R2 stays unreachable, drops changes not yet shipped rather than fill the disk and stop the database.
-    archive-push-queue-max=8GB
     start-fast=y
 
     [stargrep]
@@ -162,8 +160,9 @@ in
     };
   };
 
-  # A backup counts once it has been restored. This one restores the newest from R2 into a spare folder, starts a second Postgres
-  # on it with no network, and reads the repos table through.
+  # A backup counts once it has been restored. This one writes a row, waits until that change has shipped, restores R2's
+  # newest backup and the changes after it into a spare folder, and starts a second Postgres on it with no network. The
+  # row must be there, which only an unbroken chain of changes can bring back, and the repos table must read through.
   systemd.services.stargrep-restore-check = job // {
     script = ''
       target=/var/lib/pgbackrest/restore-check
@@ -171,7 +170,17 @@ in
       trap cleanup EXIT
       cleanup
       mkdir -m 700 "$target"
-      ${pgbackrest} --repo=1 --pg1-path="$target" --type=immediate --target-action=promote --archive-mode=off restore
+      canary="insert into ops.checks (name, passed_at) values ('canary', now())
+        on conflict (name) do update set passed_at = excluded.passed_at returning passed_at"
+      written=$(psql -qd stargrep -v ON_ERROR_STOP=1 -Atc "$canary")
+      lsn=$(psql -d stargrep -Atc "select pg_current_wal_lsn()")
+      segment=$(psql -d stargrep -Atc "select pg_walfile_name(pg_switch_wal())")
+      shipped() { [ "$(psql -d stargrep -Atc "select last_archived_wal >= '$segment' from pg_stat_archiver")" = t ]; }
+      for _ in $(seq 120); do shipped && break; sleep 1; done
+      shipped
+      # Replays from R2 alone, or the copy on this disk could stand in for a change R2 lacks.
+      ${pgbackrest} --repo=1 --pg1-path="$target" --type=lsn --target="$lsn" --target-action=promote --archive-mode=off \
+        --recovery-option=restore_command="${pgbackrest} --repo=1 --pg1-path=$target archive-get %f \"%p\"" restore
       # The real one is a read-only file in the Nix store, and is restored as one.
       rm "$target/postgresql.conf"
       cat > "$target/postgresql.conf" <<CONF
@@ -179,8 +188,8 @@ in
       unix_socket_directories = '$target'
       port = 5499
       shared_buffers = 64MB
-      max_connections = 60
-      max_worker_processes = 12
+      max_connections = ${toString settings.max_connections}
+      max_worker_processes = ${toString settings.max_worker_processes}
       archive_mode = off
       CONF
       echo "local all postgres peer" > "$target/pg_hba.conf"
@@ -188,6 +197,12 @@ in
       rows=$(psql -h "$target" -p 5499 -d stargrep -Atc "select count(owner) from repos")
       echo "restored repos: $rows"
       [ "$rows" -gt 0 ]
+      for _ in $(seq 60); do
+        restored=$(psql -h "$target" -p 5499 -d stargrep -Atc "select passed_at from ops.checks where name = 'canary'")
+        [ "$restored" = "$written" ] && break
+        sleep 1
+      done
+      [ "$restored" = "$written" ]
       ${record "restore"}
     '';
   };

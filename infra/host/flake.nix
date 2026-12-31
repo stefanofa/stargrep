@@ -12,6 +12,8 @@
     {
       nixosConfigurations.puffin = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
+        # The addresses the scripts and the Alchemy program need too.
+        specialArgs.facts = builtins.fromJSON (builtins.readFile ./facts.json);
         modules = [
           disko.nixosModules.disko
           ./system.nix

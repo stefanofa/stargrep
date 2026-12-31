@@ -1,6 +1,7 @@
 # Stargrep's database, sized for this machine's 4 GB of memory, 6 cores, and fast local disk.
 {
   config,
+  facts,
   pkgs,
   ...
 }:
@@ -15,7 +16,7 @@ in
   };
   systemd.network.networks."20-database" = {
     matchConfig.Name = "database";
-    address = [ "10.77.0.1/32" ];
+    address = [ "${facts.databaseAddress}/32" ];
   };
 
   # Lets Postgres start before that address is up. Without it, a boot in the wrong order would leave it unreachable.
@@ -43,10 +44,11 @@ in
     # and only to its own database, over TLS.
     authentication = pkgs.lib.mkForce ''
       local   all       postgres                 peer
-      hostssl stargrep  stargrep  10.77.0.1/32   scram-sha-256
+      hostssl stargrep  stargrep  ${facts.databaseAddress}/32   scram-sha-256
     '';
     settings = {
-      listen_addresses = pkgs.lib.mkForce "10.77.0.1";
+      listen_addresses = pkgs.lib.mkForce facts.databaseAddress;
+      port = pkgs.lib.mkForce facts.databasePort;
       ssl = true;
       ssl_cert_file = "/var/lib/postgresql/tls/server.crt";
       ssl_key_file = "/var/lib/postgresql/tls/server.key";
@@ -115,7 +117,7 @@ in
       mkdir -p /var/lib/postgresql/tls
       cd /var/lib/postgresql/tls
       openssl req -new -x509 -days 7300 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
-        -subj /CN=stargrep-database -addext subjectAltName=IP:10.77.0.1 -keyout server.key -out server.crt
+        -subj /CN=stargrep-database -addext subjectAltName=IP:${facts.databaseAddress} -keyout server.key -out server.crt
       chown -R postgres:postgres /var/lib/postgresql/tls
     '';
     serviceConfig.Type = "oneshot";

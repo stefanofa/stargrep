@@ -1,9 +1,9 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import { databases } from "@stargrep/runtime/stage";
 import * as Alchemy from "alchemy";
 import * as Output from "alchemy/Output";
 import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import * as Effect from "effect/Effect";
+import facts from "./host/facts.json";
 import { state } from "./state.ts";
 
 // What production's database server in infra/host needs from Cloudflare: the tunnel it dials out through, the private
@@ -18,7 +18,6 @@ export default Alchemy.Stack(
       return yield* Effect.die(new Error(`Deploy the host stack only to stage "shared", not "${stage}"`));
     }
     const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
-    const { address, port } = databases.production;
 
     const tunnel = yield* Cloudflare.Tunnel.Tunnel("Tunnel", { name: "stargrep-database" }).pipe(
       RemovalPolicy.retain(),
@@ -26,9 +25,9 @@ export default Alchemy.Stack(
     const service = yield* Cloudflare.Connectivity.DirectoryService("Postgres", {
       name: "stargrep-database",
       type: "tcp",
-      tcpPort: port,
+      tcpPort: facts.databasePort,
       appProtocol: "postgresql",
-      host: { ipv4: address, network: { tunnelId: tunnel.tunnelId } },
+      host: { ipv4: facts.databaseAddress, network: { tunnelId: tunnel.tunnelId } },
       // The server signs its own certificate. The last hop it covers stays on the server, inside the tunnel's encryption.
       tlsSettings: { certVerificationMode: "disabled" },
     }).pipe(RemovalPolicy.retain());

@@ -2,10 +2,8 @@ export const stackName = "Stargrep";
 export const webResourceId = "Web";
 
 export const databases = {
-  // The server in infra/host, at the private address its tunnel dials. infra/host.run.ts makes Cloudflare's side of it.
+  // On the server in infra/host. infra/host.run.ts makes Cloudflare's side of the way there.
   production: {
-    address: "10.77.0.1",
-    port: 5432,
     name: "stargrep",
     user: "stargrep",
   },

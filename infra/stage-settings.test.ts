@@ -13,7 +13,7 @@ test("production retains its database, region, placement, and resource lifetime 
     stage: "prod",
     production: true,
     defaultServerToken: "app",
-    database: { address: "10.77.0.1", port: 5432, name: "stargrep", user: "stargrep" },
+    database: { name: "stargrep", user: "stargrep" },
     placement: { region: "gcp:us-west2" },
     retain: true,
     debug: false,

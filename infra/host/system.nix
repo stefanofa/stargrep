@@ -1,6 +1,13 @@
 # The machine itself: disk, network, access, and updates. The database, its backups, and its tunnel have a file each.
-{ pkgs, modulesPath, ... }:
+{
+  facts,
+  pkgs,
+  modulesPath,
+  ...
+}:
 let
+  # The release flake.nix names, so CI and the nightly update never follow two different ones.
+  release = (builtins.fromJSON (builtins.readFile ./flake.lock)).nodes.nixpkgs.original.ref;
   background = {
     CPUWeight = 20;
     IOWeight = 20;
@@ -60,10 +67,10 @@ in
   systemd.network.enable = true;
   systemd.network.networks."10-public" = {
     matchConfig.Name = "eth0";
-    address = [ "103.232.95.137/25" ];
+    address = [ "${facts.publicAddress}/${toString facts.prefixLength}" ];
     routes = [
       {
-        Gateway = "103.232.95.129";
+        Gateway = facts.gateway;
         GatewayOnLink = true;
       }
     ];
@@ -118,7 +125,7 @@ in
     group = "migrate";
     shell = "${pkgs.shadow}/bin/nologin";
     openssh.authorizedKeys.keys = [
-      ''restrict,port-forwarding,permitopen="10.77.0.1:5432" ${builtins.readFile ./keys/migrate.pub}''
+      ''restrict,port-forwarding,permitopen="${facts.databaseAddress}:${toString facts.databasePort}" ${builtins.readFile ./keys/migrate.pub}''
     ];
   };
 
@@ -130,7 +137,7 @@ in
     flags = [
       "--override-input"
       "nixpkgs"
-      "github:NixOS/nixpkgs/nixos-26.11"
+      "github:NixOS/nixpkgs/${release}"
       "--no-write-lock-file"
     ];
     dates = "10:00";

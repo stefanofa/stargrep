@@ -13,7 +13,7 @@ export function PrivacyPage() {
         <Link to="/terms" className={textLinkClass}>
           terms
         </Link>
-        . last changed December 7, 2026.
+        . last changed December 31, 2026.
       </p>
       <Section heading="what stargrep processes">
         <p>

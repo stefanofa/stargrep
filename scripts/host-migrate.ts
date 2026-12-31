@@ -2,11 +2,10 @@
 import { runMigrations, withPgExecutor } from "@alchemy.run/sql/Migrations";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { migrationsFolder } from "@stargrep/db/migrations";
-import { databases } from "@stargrep/runtime/stage";
 import * as Effect from "effect/Effect";
 import { withProductionDatabase } from "./host-connection.ts";
 
-await withProductionDatabase(databases.production, (config) =>
+await withProductionDatabase((config) =>
   // The server signs its own certificate, and SSH has already checked the server's identity.
   runMigrations({
     input: { dir: migrationsFolder },

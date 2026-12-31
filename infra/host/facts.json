@@ -1,0 +1,7 @@
+{
+  "publicAddress": "103.232.95.137",
+  "prefixLength": 25,
+  "gateway": "103.232.95.129",
+  "databaseAddress": "10.77.0.1",
+  "databasePort": 5432
+}
