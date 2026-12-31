@@ -154,10 +154,10 @@ describe("production validation", () => {
 });
 
 describe("preview destroy", () => {
-  test("runs only on pull_request_target close, from the default branch's code", () => {
+  test("runs when a pull request closes, from the default branch's code", () => {
     const workflow = load("preview-destroy.yml");
-    expect(workflow.on).toEqual({ pull_request_target: { types: ["closed"] } } as Workflow["on"]);
+    expect(workflow.on).toEqual({ pull_request: { types: ["closed"] } } as Workflow["on"]);
     const checkout = workflow.jobs.destroy?.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
-    expect(checkout?.with?.ref).toBeUndefined();
+    expect(checkout?.with?.ref).toBe("${{ github.event.repository.default_branch }}");
   });
 });
