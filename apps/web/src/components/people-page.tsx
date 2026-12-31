@@ -6,6 +6,7 @@ import type { Session } from "../lib/page-data.ts";
 import { firstPeople, type PeopleAsked, usePeoplePages } from "../lib/people.ts";
 import { canonicalLinks, previewMeta, siteTitle } from "../lib/preview.ts";
 import type { People, PeopleSort } from "../lib/rpc.ts";
+import { sharedPage } from "../lib/shared-page.ts";
 import { loginPage, typedLogin, typedLoginParam } from "../lib/stars-route.ts";
 import { wallNow } from "../lib/wall-clock.ts";
 import { formatCount } from "../lib/whose.ts";
@@ -26,9 +27,13 @@ export const peoplePage = async (
     sort: deps.sort ?? (session.viewer === null ? "recently-active" : "most-like-you"),
     topic: deps.topic,
   } as const;
+  const first = await firstPeople(asked);
   return {
     asked,
-    first: await firstPeople(asked),
+    first,
+    // When the server read the list, so the browser dates each last star as the page it hydrates did.
+    at: wallNow(),
+    headers: first.kind === "found" ? sharedPage : undefined,
     head: {
       meta: previewMeta(session.site, {
         title: `people and the GitHub repos they star · ${siteTitle}`,
@@ -181,9 +186,9 @@ function Into({ topics, topic }: { topics: People["topics"]; topic: string | und
 }
 
 function List({ first, asked, signedIn }: { first: People; asked: PeopleAsked; signedIn: boolean }) {
+  const { at } = route.useLoaderData();
   const { shown, showMore } = usePeoplePages(first, asked);
   const follows = useFollows(signedIn);
-  const [at] = useState(wallNow);
   const left = first.total - shown.people.length;
   return (
     <>

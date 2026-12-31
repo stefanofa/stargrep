@@ -20,6 +20,7 @@ export const Route = createFileRoute("/people")({
   loader: async ({ deps, parentMatchPromise }) =>
     (await loadPeople()).peoplePage(deps, (await parentMatchPromise).loaderData),
   head: ({ loaderData }) => loaderData?.head ?? {},
+  headers: ({ loaderData }) => loaderData?.headers,
   component: lazyRouteComponent(loadPeople, "PeoplePage"),
   errorComponent: Failure,
 });

@@ -4,6 +4,7 @@ import type { Session } from "../lib/page-data.ts";
 import { canonicalLinks, previewMeta, siteTitle } from "../lib/preview.ts";
 import { isRepoAddress, repoHead, repoImage, repoPath } from "../lib/repo-page.ts";
 import { api, type RepoPage as RepoPageData, wireCode } from "../lib/rpc.ts";
+import { sharedPage } from "../lib/shared-page.ts";
 import { topicPattern } from "../lib/topic-path.ts";
 import { AlternativesTile } from "./alternatives-tile.tsx";
 import { ComparedTile } from "./compared-tile.tsx";
@@ -56,6 +57,7 @@ export const repoPage = async (
     topic,
     // @effect-diagnostics-next-line globalDate:off - repo pages load no Effect, so the loader reads the platform's clock.
     at: new Date().toISOString(),
+    headers: sharedPage,
     head: {
       meta: [
         ...previewMeta(session.site, { ...words, path, image: repoImage(repo) }),

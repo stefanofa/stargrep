@@ -9,6 +9,7 @@ export const Route = createFileRoute("/topics/")({
   codeSplitGroupings: [],
   loader: async ({ parentMatchPromise }) => (await loadTopics()).topicsPage((await parentMatchPromise).loaderData),
   head: ({ loaderData }) => loaderData?.head ?? {},
+  headers: ({ loaderData }) => loaderData?.headers,
   component: lazyRouteComponent(loadTopics, "TopicsPage"),
   errorComponent: Failure,
 });

@@ -12,6 +12,7 @@ import { type OpenListed, RepoList } from "./repo-list.tsx";
 import { TopicLinksTile } from "./topic-links-tile.tsx";
 import { TopicTile } from "./topic-tile.tsx";
 
+export { sharedPage } from "../lib/shared-page.ts";
 export { topicHead } from "../lib/topic-intro.ts";
 
 // What the route finds for a typed topic: its page, the topic another spelling leads to, or nothing.

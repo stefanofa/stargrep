@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import type { Session } from "../lib/page-data.ts";
 import { canonicalLinks, previewMeta, siteTitle } from "../lib/preview.ts";
 import { api, type TopicCount, type TopicsList, type Viewer } from "../lib/rpc.ts";
+import { sharedPage } from "../lib/shared-page.ts";
 import { topicVisual } from "../lib/topic-visual.ts";
 import { formatCount, peopleCount } from "../lib/whose.ts";
 import { DiscoverHead, discoverBody, fieldBox } from "./discover-head.tsx";
@@ -65,8 +66,10 @@ const path = "/topics";
 // The route's loader: the topics, the viewer's own first, and the page's head.
 export const topicsPage = async (session: Session | undefined) => {
   if (session === undefined) throw new Error("no session");
+  const first = await firstTopics(session.viewer);
   return {
-    first: await firstTopics(session.viewer),
+    first,
+    headers: first.kind === "found" ? sharedPage : undefined,
     head: {
       meta: previewMeta(session.site, {
         title: `GitHub topics by what developers star · ${siteTitle}`,

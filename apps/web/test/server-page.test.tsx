@@ -27,6 +27,7 @@ interface Rendered {
   readonly searched: ReadonlyArray<string>;
   readonly headers: Readonly<Record<string, string>>;
   readonly cacheControl: string | null;
+  readonly edge: readonly [control: string | null, vary: string | null];
 }
 
 // React picks its production or development build as it loads, so each NODE_ENV has a server process of its own.
@@ -563,6 +564,33 @@ describe("the following pages", () => {
       expect([path, page.status, page.cacheControl]).toEqual([path, 200, "private, no-store"]);
     }
     expect((await renderOnServer("/people")).cacheControl).not.toBe("private, no-store");
+  }, 60_000);
+});
+
+describe("what cloudflare may keep", () => {
+  test("a page everyone signed out sees alike, by cookie, and never a viewer's, a person's, or one that failed", async () => {
+    for (const [path, cookie, env, kept] of [
+      ["/", undefined, {}, true],
+      ["/", "stargrep-view=tiles", {}, true],
+      ["/people", undefined, {}, true],
+      ["/", session, { STARGREP_SIGNED_IN: "octodone" }, false],
+      ["/people", session, { STARGREP_SIGNED_IN: "octodone" }, false],
+      // A session the server could not read paints the visitor's page.
+      ["/people", session, {}, false],
+      ["/@stefanofa", undefined, {}, false],
+      ["/following", undefined, {}, false],
+      ["/people", undefined, { STARGREP_API_FAILURE: "down" }, false],
+      ["/people", undefined, { STARGREP_LIST_FAILURE: "down" }, false],
+    ] as const) {
+      const { edge } = await renderOnServer(path, cookie, env);
+      expect([path, cookie, env, ...edge]).toEqual([
+        path,
+        cookie,
+        env,
+        kept ? expect.stringContaining("max-age=3600") : "no-store",
+        kept ? "cookie" : null,
+      ]);
+    }
   }, 60_000);
 });
 

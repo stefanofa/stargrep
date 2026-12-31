@@ -162,6 +162,17 @@ const entriesOf = (id: number) =>
     gone: false,
   }));
 
+const octodone = {
+  accountId: GitHubAccountId.make(13),
+  login: Login.make("octodone"),
+  avatarUrl: null,
+  curated: false,
+  stars: demoRepos.length,
+  lastStarredAt: at,
+  languages: [{ language: "TypeScript", share: 1 }],
+  topics: ["mcp"],
+};
+
 const db = makeDb({
   // Page tests test pages, not limits, so every turn in a rate line starts at once.
   rateLines: {
@@ -189,25 +200,15 @@ const db = makeDb({
   },
   // Everyone's stars are like octodone's, the one person on the list, whose stars mostly carry mcp.
   people: {
+    page: () =>
+      Effect.succeed({ people: [{ ...octodone, shared: null }], total: 1, topics: [{ topic: "mcp", people: 1 }] }),
     like: (_accountId, _limit, topic) =>
       Effect.succeed(
         Option.getOrElse(
           Option.map(topic, (asked) => asked === "mcp"),
           () => true,
         )
-          ? [
-              {
-                accountId: GitHubAccountId.make(13),
-                login: Login.make("octodone"),
-                avatarUrl: null,
-                curated: false,
-                stars: demoRepos.length,
-                lastStarredAt: at,
-                languages: [{ language: "TypeScript", share: 1 }],
-                topics: ["mcp"],
-                shared: 3,
-              },
-            ]
+          ? [{ ...octodone, shared: 3 }]
           : [],
       ),
   },

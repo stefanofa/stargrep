@@ -16,6 +16,7 @@ export const Route = createFileRoute("/{-$login}")({
   loader: async ({ params: { login }, parentMatchPromise }) =>
     loadPage({ login }, (await parentMatchPromise).loaderData),
   head: ({ loaderData, match }) => pageHead(loaderData, { pathname: match.pathname, query: match.search.q }),
+  headers: ({ loaderData }) => (loaderData?.kind === "landing" ? loaderData.headers : undefined),
   component: function Stars() {
     return <StarsPage data={Route.useLoaderData()} error={Route.useSearch().error} />;
   },

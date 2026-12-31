@@ -16,6 +16,7 @@ export const Route = createFileRoute("/trending")({
   loader: async ({ deps: { period }, parentMatchPromise }) =>
     (await loadTrending()).trendingPage(period ?? "week", (await parentMatchPromise).loaderData),
   head: ({ loaderData }) => loaderData?.head ?? {},
+  headers: ({ loaderData }) => loaderData?.headers,
   component: lazyRouteComponent(loadTrending, "TrendingPage"),
   errorComponent: Failure,
 });

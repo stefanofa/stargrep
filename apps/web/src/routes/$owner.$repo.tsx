@@ -10,6 +10,7 @@ export const Route = createFileRoute("/$owner/$repo")({
   loader: async ({ params, parentMatchPromise }) =>
     (await loadRepo()).repoPage(params, (await parentMatchPromise).loaderData),
   head: ({ loaderData }) => loaderData?.head ?? {},
+  headers: ({ loaderData }) => loaderData?.headers,
   pendingComponent: lazyRouteComponent(loadRepo, "RepoLoading"),
   component: lazyRouteComponent(loadRepo, "RepoPage"),
   notFoundComponent: lazyRouteComponent(loadRepo, "RepoMissing"),
