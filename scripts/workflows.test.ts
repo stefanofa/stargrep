@@ -83,10 +83,8 @@ describe("workflow secrets", () => {
   });
 
   test("only the prod deploy and the daily database check use the production environment", () => {
-    expect(jobs.filter((job) => job.environment === "production").map((job) => job.job)).toEqual([
-      "deploy.yml:prod",
-      "host-check.yml:check",
-    ]);
+    const production = jobs.filter((job) => job.environment === "production").map((job) => job.job);
+    expect(production.sort()).toEqual(["deploy.yml:prod", "host-check.yml:check"]);
   });
 });
 
