@@ -23,22 +23,20 @@ import * as Trending from "./jobs/trending.ts";
 // minutes, so a repo goes out again within 10 minutes of its backoff ending, a repo due a metadata embedding gets it
 // within 10 minutes of the line having room, and a stale repo_facets row is projected within 10 minutes. The star check
 // probes the accounts due in StarCheck.settings, which counts on this period. All four run from this one handler on
-// the same minutes. A preview's Neon compute suspends after 5 idle minutes, and a query at any other minute would leave
-// it no idle window, so it would never scale to zero.
+// the same minutes. A preview runs no crons, as stageSettings says.
 const sweepSchedule = "*/10 * * * *";
 // The backfill walks every repo whose icon was never checked or is due its 30-day refresh, a page per message. A chain
 // can outlast a day, so each run resumes the one chain where it stands rather than starting a second.
 const iconBackfillSchedule = "20 4 * * *";
-// On a sweep minute, so it adds no database wake-up of its own.
 const pruneSchedule = "40 * * * *";
-// Listing reads the nightly count. It runs on a sweep minute, so it wakes the database no extra time.
+// Listing reads the nightly count.
 const knowledgeCountSchedule = "30 3 * * *";
-// The people list changes by the day, so it refreshes nightly, on a sweep minute after the count. Topic pages read the
+// The people list changes by the day, so it refreshes nightly, after the count. Topic pages read the
 // people list's copy of stars, so they refresh right after it, in the same run, and the trending page, which names
 // topics with a page, after them.
 const peopleSchedule = "50 3 * * *";
-// Repo pages' alternatives are ranked about an eighth at a time each night, about 8 minutes in all, on a sweep minute
-// after the topics refresh has had time to finish.
+// Repo pages' alternatives are ranked about an eighth at a time each night, about 8 minutes in all, after the
+// topics refresh has had time to finish.
 const alternativesSchedule = "0 5 * * *";
 
 export const scheduleAll = <E>(

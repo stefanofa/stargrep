@@ -16,15 +16,16 @@ export interface Resource {
 // Runs the app stack the way a deploy plans it, without touching any cloud.
 export const declare = Effect.fn("declare")(function* (stage: string, env: Readonly<Record<string, string>>) {
   const resources: Record<string, Resource> = {};
+  const bindings: Record<string, ReadonlyArray<{ readonly data: { readonly crons?: ReadonlyArray<string> } }>> = {};
   const output: { readonly aiProvider?: string } = yield* app.pipe(
-    Effect.provideService(Alchemy.Stack, { name: "Stargrep", stage, resources, bindings: {}, actions: {} } as never),
+    Effect.provideService(Alchemy.Stack, { name: "Stargrep", stage, resources, bindings, actions: {} } as never),
     Effect.provideService(Cloudflare.Providers, {} as never),
     Effect.provideService(Neon.Providers, {} as never),
     Effect.provideService(GitHub.Providers, {} as never),
     Effect.provide(Alchemy.RandomProvider()),
     Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown(env)),
   );
-  return { resources, output };
+  return { resources, bindings, output };
 });
 
 export const previewEnv = { AI_GATEWAY_API_KEY: "test-ai-key", STARGREP_GITHUB_TOKEN: "test-pat", PULL_REQUEST: "7" };
