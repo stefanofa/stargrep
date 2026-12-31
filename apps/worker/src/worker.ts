@@ -84,7 +84,7 @@ export default class Worker extends Cloudflare.Worker<Worker>()(
     const observed = observe(yield* Effect.orDie(AnalyticsLayer.stage));
     const share = yield* Effect.orDie(budgetShare);
     yield* Queues.consumeAll(runtime, share, observed);
-    yield* Crons.scheduleAll(runtime, share, observed);
+    if ((yield* settings).crons) yield* Crons.scheduleAll(runtime, share, observed);
     return {
       fetch: Effect.gen(function* () {
         const request = yield* HttpServerRequest;
