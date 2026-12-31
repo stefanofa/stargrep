@@ -69,10 +69,12 @@ export const batches = (respond: (prompt: string) => Result.Result<unknown, AiEr
   const started = new Map<string, string>();
   const byId = new Map<string, Batches.BatchItems>();
   const control: {
+    // Every batch is still running, so finished says no.
+    running: boolean;
     collecting:
       | ((batchId: string, stored: Batches.Collected) => Effect.Effect<Batches.Collected, AiError> | undefined)
       | undefined;
-  } = { collecting: undefined };
+  } = { running: false, collecting: undefined };
   const layer = Layer.succeed(
     Batches.Batches,
     Batches.Batches.of({
@@ -98,6 +100,7 @@ export const batches = (respond: (prompt: string) => Result.Result<unknown, AiEr
         submissions.push({ key, batchId, replayed: false, reasoning: request.reasoning });
         return batchId;
       }),
+      finished: Effect.fn("FakeBatches.finished")(() => Effect.sync(() => !control.running)),
       collect: Effect.fn("FakeBatches.collect")(function* (batchId: string, size: number) {
         const items = byId.get(batchId);
         const stored =

@@ -9,6 +9,8 @@ export const EnrichRepo = Schema.Struct({
   repoId: RepoId,
   // The signed-in user whose import brought the repo in. Their token pays for its GitHub reads. A sweep's repo has none.
   userId: Schema.optionalKey(UserId),
+  // Set when no person waits for the repo's summary, so it may wait for a batch. A message without it is answered now.
+  background: Schema.optionalKey(Schema.Boolean),
 });
 export type EnrichRepo = typeof EnrichRepo.Type;
 

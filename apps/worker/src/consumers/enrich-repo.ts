@@ -22,6 +22,7 @@ const settlementOf = EnrichRepo.Enrichment.$match({
   Backoff: done,
   Capped: done,
   Unwanted: done,
+  Batched: done,
   Summarized: done,
   Embedded: done,
 });
@@ -37,12 +38,14 @@ export const chunks: Settle.Chunks<EnrichQueue.EnrichRepo> = {
 
 interface Group {
   readonly userId: UserId | undefined;
+  readonly background: boolean;
   readonly positions: Array<number>;
   readonly repoIds: Array<RepoId>;
 }
 
 // Repos a signed-in user's import brought in are read on that user's token, the rest on the server's, so each group of a
-// batch runs over its own gate. A group that aborts fails only its own messages.
+// batch runs over its own gate. Repos no person waits for form a group of their own, whose summaries may wait. A group
+// that aborts fails only its own messages.
 export const pipeline = <R>(enrichers: Layer.Layer<EnrichRepo.EnrichRepo, never, TokenGate.TokenGate | R>) =>
   Settle.pipeline({
     schema: EnrichQueue.EnrichRepo,
@@ -50,22 +53,23 @@ export const pipeline = <R>(enrichers: Layer.Layer<EnrichRepo.EnrichRepo, never,
       const users = yield* UserGates;
       const groups = new Map<string, Group>();
       deliveries.forEach(({ body }, position) => {
-        const key = body.userId ?? "";
-        const group = groups.get(key) ?? { userId: body.userId, positions: [], repoIds: [] };
+        const background = body.userId === undefined && body.background === true;
+        const key = body.userId ?? (background ? "background" : "");
+        const group = groups.get(key) ?? { userId: body.userId, background, positions: [], repoIds: [] };
         group.positions.push(position);
         group.repoIds.push(body.repoId);
         groups.set(key, group);
       });
       const settled = new Array<Result.Result<Settle.Settlement, Settle.Failure>>(deliveries.length);
+      // Background last, so a repo a person also waits for is asked at once rather than left to a batch.
       yield* Effect.forEach(
-        groups.values(),
-        Effect.fnUntraced(function* ({ userId, positions, repoIds }) {
+        [...groups.values()].toSorted((a, b) => Number(a.background) - Number(b.background)),
+        Effect.fnUntraced(function* ({ userId, background, positions, repoIds }) {
           const gate = yield* users.forJob({ paidBy: userId });
           const enricher = Settle.onGate(enrichers, gate);
-          const enriched = yield* EnrichRepo.EnrichRepo.use((service) => service.enrichRepos(repoIds)).pipe(
-            Effect.provide(enricher),
-            Effect.result,
-          );
+          const enriched = yield* EnrichRepo.EnrichRepo.use((service) =>
+            service.enrichRepos(repoIds, { background }),
+          ).pipe(Effect.provide(enricher), Effect.result);
           const outcomes = Result.isFailure(enriched)
             ? repoIds.map(() => Result.fail(enriched.failure))
             : enriched.success.map(settlementOf);

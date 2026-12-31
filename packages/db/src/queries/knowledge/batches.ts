@@ -72,6 +72,8 @@ export interface Queries {
     readonly from: DateTime.Utc;
     readonly to: DateTime.Utc;
   }) => Effect.Effect<ReadonlyArray<RepoId>, DbQueryFailed | DbRowInvalid>;
+  // Locks these repos in ID order until the caller's transaction ends, so it can then move leases one manifest at a time.
+  readonly lockRepos: (ids: ReadonlyArray<RepoId>) => Effect.Effect<void, DbQueryFailed>;
   // Marks a manifest captured once no repo it still owes holds its lease, and says whether it did.
   readonly closeBatch: (manifest: Manifest) => Effect.Effect<boolean, DbQueryFailed | DbRowInvalid>;
   // Deletes a manifest that was never sent and gives back its repos' leases, but only while owner holds the prefill.
@@ -166,6 +168,7 @@ export const make = Effect.gen(function* () {
           where id in (${lockedRepoIds(ids)}) and enrich_retry_at = ${timeParam(from)}
           returning id::float8 as id`,
       ).pipe(Effect.map((rows) => rows.map((row) => row.id))),
+    lockRepos: (ids) => execute("knowledge.lockRepos", lockedRepoIds(ids)),
     closeBatch: (manifest) =>
       query(
         "knowledge.closeBatch",

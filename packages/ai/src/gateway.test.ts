@@ -626,7 +626,11 @@ describe("gateway batch", () => {
       type: "text",
       id: "1",
       status: "succeeded",
-      result: { ...answered, usage: { ...answered.usage, outputTokens: { total: 20, text: 15, reasoning: 5 } } },
+      result: {
+        ...answered,
+        usage: { ...answered.usage, outputTokens: { total: 20, text: 15, reasoning: 5 } },
+        providerMetadata: { gateway: { cost: "0.5" } },
+      },
     };
     const fake = fakeBatch({ items: [reasoned] });
     const keyOf = (start: StartOptions | undefined) =>
@@ -648,7 +652,10 @@ describe("gateway batch", () => {
         Batches.Collected.Answered({
           items: [
             undefined,
-            Result.succeed({ output: validAnswer, usage: { inputTokens: 100, outputTokens: 20, reasoningTokens: 5 } }),
+            Result.succeed({
+              output: validAnswer,
+              usage: { inputTokens: 100, outputTokens: 20, reasoningTokens: 5, costUsd: 0.5 },
+            }),
           ],
         }),
       );
@@ -810,6 +817,22 @@ describe("gateway batch", () => {
         const batches = yield* Batches.Batches;
         expect(yield* batches.collect("job_9", 1)).toEqual(Batches.Collected.Unknown({ batchId: "job_9" }));
         expect(fake.calls.status).toBe(1);
+        expect(yield* batches.finished("job_9")).toBe(true);
+      }),
+    );
+  });
+
+  it.effect("says once whether a batch finished, without waiting for one that runs", () => {
+    const fake = fakeBatch({
+      items: [],
+      status: (call) => Promise.resolve({ status: call === 1 ? ("pending" as const) : ("completed" as const) }),
+    });
+    return viaBatches(
+      fake,
+      Effect.gen(function* () {
+        const batches = yield* Batches.Batches;
+        expect([yield* batches.finished("job_1"), yield* batches.finished("job_1")]).toEqual([false, true]);
+        expect(fake.calls.status).toBe(2);
       }),
     );
   });

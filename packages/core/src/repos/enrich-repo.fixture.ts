@@ -21,6 +21,7 @@ import * as IconQueue from "../icons/icon-queue.ts";
 import * as BlobStore from "./blob-store.ts";
 import * as EnrichRepo from "./enrich-repo.ts";
 import * as SummaryAllowance from "./summary-allowance.ts";
+import * as SummaryBatches from "./summary-batches.ts";
 
 export const embeddingModel = Schema.decodeSync(EmbeddingModelId)("fake/hash-embedding");
 export const oid = (digit: string) => Schema.decodeSync(ObjectId)(digit.repeat(40));
@@ -174,6 +175,7 @@ export const fixture = () => {
         Fake.layerTextGeneration(respond),
         Fake.layerEmbeddings(),
         SummaryAllowance.layerUnmetered,
+        SummaryBatches.layerNone,
       ),
     );
 

@@ -38,6 +38,7 @@ import * as BlobStore from "../src/repos/blob-store.ts";
 import * as EnrichRepo from "../src/repos/enrich-repo.ts";
 import * as Prefill from "../src/repos/prefill.ts";
 import * as SummaryAllowance from "../src/repos/summary-allowance.ts";
+import * as SummaryBatches from "../src/repos/summary-batches.ts";
 
 export const { spans, tracer } = collectSpans();
 
@@ -125,7 +126,7 @@ export const layerDb = (embeddingModel: string) =>
 
 // A run on a developer's machine never takes from the Worker's daily summary cap, even against prod's database.
 export const layerEnrich = EnrichRepo.layer.pipe(
-  Layer.provideMerge(SummaryAllowance.layerUnmetered),
+  Layer.provideMerge(Layer.merge(SummaryAllowance.layerUnmetered, SummaryBatches.layerNone)),
   Layer.provideMerge(Layer.unwrap(Effect.map(Embeddings.Embeddings, (embeddings) => layerDb(embeddings.model.id)))),
   Layer.provideMerge(Local.layer),
   Layer.provideMerge(layerGitHub),
@@ -320,6 +321,7 @@ export const layerStandInBatches = (dir: string, model: string) =>
             .pipe(Effect.mapError(unreadable));
           return key;
         }),
+        finished: Effect.fn("StandInBatches.finished")(() => Effect.succeed(true)),
         collect: Effect.fn("StandInBatches.collect")(function* (batchId: string, size: number) {
           const text = yield* store.get(batchId).pipe(Effect.mapError(unreadable));
           if (text === undefined) return yield* unreadable();
@@ -338,20 +340,6 @@ export const layerStandInBatches = (dir: string, model: string) =>
       });
     }),
   ).pipe(Layer.provide(KeyValueStore.layerFileSystem(dir)));
-
-const noBatchApi = Layer.succeed(
-  Batches.Batches,
-  Batches.Batches.of({
-    provider: "claude-code",
-    model: "claude-code",
-    submit: Effect.fn("NoBatches.submit")(function* () {
-      return yield* new AiRequestFailed({ operation: "generate", model: "claude-code", detail: "no batch API" });
-    }),
-    collect: Effect.fn("NoBatches.collect")(function* () {
-      return yield* new AiRequestFailed({ operation: "generate", model: "claude-code", detail: "no batch API" });
-    }),
-  }),
-);
 
 // The batch API that matches AI_TEXT_PROVIDER: the Gateway's, the stand-in's, or none for the Claude Code CLI. A summary
 // model given on the prefill's command line replaces the default of the Gateway and the stand-in, so a trial of another
@@ -373,7 +361,7 @@ const layerBatches = (summaryModel: Option.Option<string>) =>
           standIn,
           Option.getOrElse(summaryModel, () => "fake/summary"),
         ),
-        "claude-code": noBatchApi,
+        "claude-code": Batches.layerNone("claude-code"),
       };
       return (
         layers[provider] ??
@@ -386,7 +374,7 @@ const layerBatches = (summaryModel: Option.Option<string>) =>
 
 export const layerPrefill = (summaryModel: Option.Option<string> = Option.none()) =>
   Layer.mergeAll(Prefill.layer, EnrichRepo.layer).pipe(
-    Layer.provideMerge(SummaryAllowance.layerUnmetered),
+    Layer.provideMerge(Layer.merge(SummaryAllowance.layerUnmetered, SummaryBatches.layerNone)),
     Layer.provideMerge(Layer.unwrap(Effect.map(Embeddings.Embeddings, (embeddings) => layerDb(embeddings.model.id)))),
     Layer.provideMerge(Local.layer),
     Layer.provideMerge(layerBatches(summaryModel)),

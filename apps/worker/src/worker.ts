@@ -68,6 +68,7 @@ export default class Worker extends Cloudflare.Worker<Worker>()(
       onSome: (config) =>
         UserGate.layer(userGitHubGates).pipe(Layer.provide(Tokens.layer(config, database.connectionString))),
     });
+    const { crons } = yield* settings;
     const runtime = Layers.layerRuntime({
       database: database.connectionString,
       readmes: yield* Cloudflare.R2.ReadWriteBucket(Readmes),
@@ -79,12 +80,13 @@ export default class Worker extends Cloudflare.Worker<Worker>()(
       userGates,
       ai: yield* Effect.orDie(Layers.aiModels),
       summaryAllowance: yield* Effect.orDie(Layers.summaryAllowance),
+      summaryBatches: yield* Effect.orDie(Layers.summaryBatches(crons)),
       adopted: yield* Ref.make(false),
     });
     const observed = observe(yield* Effect.orDie(AnalyticsLayer.stage));
     const share = yield* Effect.orDie(budgetShare);
     yield* Queues.consumeAll(runtime, share, observed);
-    if ((yield* settings).crons) yield* Crons.scheduleAll(runtime, share, observed);
+    if (crons) yield* Crons.scheduleAll(runtime, share, observed);
     return {
       fetch: Effect.gen(function* () {
         const request = yield* HttpServerRequest;

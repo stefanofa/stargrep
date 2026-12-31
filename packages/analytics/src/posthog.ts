@@ -111,7 +111,7 @@ const wireOf = Event.$match({
       ...vendorModel(event.provider, event.model),
       $ai_trace_id: event.traceId,
       $ai_span_name: event.purpose,
-      $ai_latency: event.latencyMillis / 1000,
+      $ai_latency: event.latencyMillis === undefined ? undefined : event.latencyMillis / 1000,
       $ai_input_tokens: event.inputTokens,
       $ai_output_tokens: event.operation === "generate" ? event.outputTokens : undefined,
       $ai_cache_read_input_tokens: event.cacheReadTokens,

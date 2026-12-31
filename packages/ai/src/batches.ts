@@ -2,9 +2,10 @@ import type { JSONSchema7 } from "ai";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import type * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import type { AiError } from "./errors.ts";
+import { type AiError, AiRequestFailed } from "./errors.ts";
 import { Reasoning, type RunResult } from "./text-generation.ts";
 
 // One provider batch request, exactly as it is sent: the model, the system prompt, the provider schema, the prompts in
@@ -61,13 +62,30 @@ export const Collected = Data.taggedEnum<Collected>();
 
 // A provider's batch API, split where a caller must record the provider's batch ID before it waits. submit starts the
 // batch, or finds the one an earlier submit of the same request started. collect waits for it to finish and reads
-// every item. Neither decodes an answer, so the port's schema and the caller's fallback stay in one place.
+// every item. finished asks once whether collect would find the batch done, so a caller that must not wait can leave a
+// running one for later, and a batch the provider does not know counts as done. None decodes an answer, so the port's schema and the caller's fallback stay in one place.
 export class Batches extends Context.Service<
   Batches,
   {
     readonly provider: string;
     readonly model: string;
     readonly submit: (request: BatchRequest) => Effect.Effect<string, AiError>;
+    readonly finished: (batchId: string) => Effect.Effect<boolean, AiError>;
     readonly collect: (batchId: string, size: number) => Effect.Effect<Collected, AiError>;
   }
 >()("@stargrep/ai/batches") {}
+
+// For a provider without a batch API, such as the Claude Code CLI, and for a stage that sends no batches.
+export const layerNone = (provider: string) => {
+  const none = new AiRequestFailed({ operation: "generate", model: provider, detail: "no batch API" });
+  return Layer.succeed(
+    Batches,
+    Batches.of({
+      provider,
+      model: provider,
+      submit: Effect.fn("NoBatches.submit")(() => Effect.fail(none)),
+      finished: Effect.fn("NoBatches.finished")(() => Effect.fail(none)),
+      collect: Effect.fn("NoBatches.collect")(() => Effect.fail(none)),
+    }),
+  );
+};

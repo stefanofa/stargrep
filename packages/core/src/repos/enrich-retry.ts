@@ -32,6 +32,9 @@ export const sweep = Effect.fn("EnrichRetry.sweep")(function* () {
   const db = yield* Db.Db;
   const queue = yield* EnrichQueue.EnrichQueue;
   const ids = yield* db.repos.sweepable({ now: yield* DateTime.now, limit: sweepBatch });
-  if (Arr.isReadonlyArrayNonEmpty(ids)) yield* queue.send(ids.map((repoId) => ({ repoId })));
+  if (Arr.isReadonlyArrayNonEmpty(ids)) {
+    const direct = new Set(yield* db.repos.dueDirectly(ids));
+    yield* queue.send(ids.map((repoId) => (direct.has(repoId) ? { repoId } : { repoId, background: true })));
+  }
   return { enqueued: ids.length };
 });

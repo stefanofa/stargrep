@@ -1,7 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import type * as Embeddings from "@stargrep/ai/embeddings";
 import { FetchIcon, type IconQueue } from "@stargrep/core/icons";
-import type { EnrichQueue } from "@stargrep/core/repos";
+import type { EnrichQueue, Prefill } from "@stargrep/core/repos";
 import type { SyncQueue } from "@stargrep/core/stars";
 import type * as Db from "@stargrep/db";
 import type * as GitHub from "@stargrep/github/github";
@@ -15,6 +15,7 @@ import * as KnowledgeCount from "./jobs/knowledge-count.ts";
 import * as People from "./jobs/people.ts";
 import * as Prune from "./jobs/prune.ts";
 import * as StarCheck from "./jobs/star-check.ts";
+import * as SummaryBatches from "./jobs/summary-batches.ts";
 import * as Sweeps from "./jobs/sweeps.ts";
 import * as Topics from "./jobs/topics.ts";
 import * as Trending from "./jobs/trending.ts";
@@ -28,6 +29,7 @@ const sweepSchedule = "*/10 * * * *";
 // The backfill walks every repo whose icon was never checked or is due its 30-day refresh, a page per message. A chain
 // can outlast a day, so each run resumes the one chain where it stands rather than starting a second.
 const iconBackfillSchedule = "20 4 * * *";
+// The prune, and the batch of summaries no person waits for.
 const pruneSchedule = "40 * * * *";
 // Listing reads the nightly count.
 const knowledgeCountSchedule = "30 3 * * *";
@@ -41,7 +43,13 @@ const alternativesSchedule = "0 5 * * *";
 
 export const scheduleAll = <E>(
   runtime: Layer.Layer<
-    Db.Db | EnrichQueue.EnrichQueue | IconQueue.IconQueue | Embeddings.Embeddings | GitHub.GitHub | SyncQueue.SyncQueue,
+    | Db.Db
+    | EnrichQueue.EnrichQueue
+    | IconQueue.IconQueue
+    | Embeddings.Embeddings
+    | GitHub.GitHub
+    | SyncQueue.SyncQueue
+    | Layer.Services<typeof Prefill.layer>,
     E,
     RuntimeContext
   >,
@@ -61,7 +69,12 @@ export const scheduleAll = <E>(
     Cloudflare.Workers.cron(iconBackfillSchedule, () =>
       FetchIcon.startBackfill().pipe(Effect.provide(runtime), observe("Icon backfill")),
     ),
-    Cloudflare.Workers.cron(pruneSchedule, () => Prune.run(runtime).pipe(observe("Prune"))),
+    Cloudflare.Workers.cron(pruneSchedule, () =>
+      Effect.all(
+        [Prune.run(runtime).pipe(observe("Prune")), SummaryBatches.run(runtime).pipe(observe("Summary batches"))],
+        { concurrency: "unbounded", discard: true },
+      ),
+    ),
     Cloudflare.Workers.cron(knowledgeCountSchedule, () => KnowledgeCount.run(runtime).pipe(observe("Knowledge count"))),
     Cloudflare.Workers.cron(peopleSchedule, () =>
       People.run(runtime).pipe(

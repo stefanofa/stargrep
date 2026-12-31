@@ -195,7 +195,7 @@ describe("user gates", () => {
 });
 
 describe("enrich-repo consumer for signed-in users", () => {
-  it("reads each signed-in user's repos on that user's gate, and settles every message in place", async () => {
+  it("reads each signed-in user's repos on that user's gate, background repos last, and settles in place", async () => {
     const { queues, later } = recordingQueues();
     const owners = new Map<TokenGate.TokenGate["Service"], UserId>();
     const users = Layer.succeed(
@@ -217,8 +217,8 @@ describe("enrich-repo consumer for signed-in users", () => {
       EnrichRepo.EnrichRepo,
       Effect.map(TokenGate.TokenGate, (gate) =>
         EnrichRepo.EnrichRepo.of({
-          enrichRepos: (ids) => {
-            const paidBy = owners.get(gate) ?? "server";
+          enrichRepos: (ids, options) => {
+            const paidBy = owners.get(gate) ?? (options?.background === true ? "background" : "server");
             asked.push([paidBy, ids]);
             return paidBy === "user-grace"
               ? Effect.flatMap(inMillis(60_000), (resetAt) =>
@@ -230,6 +230,7 @@ describe("enrich-repo consumer for signed-in users", () => {
       ),
     );
     const batch = batchOf("enrich-repo", [
+      { repoId: 5, background: true },
       { repoId: 1, userId: "user-ada" },
       { repoId: 2 },
       { repoId: 3, userId: "user-ada" },
@@ -245,9 +246,10 @@ describe("enrich-repo consumer for signed-in users", () => {
       ["user-ada", [1, 3]],
       ["server", [2]],
       ["user-grace", [4]],
+      ["background", [5]],
     ]);
     expect(later.map((sent) => sent.body)).toEqual([{ repoId: 4, userId: "user-grace" }]);
-    expect(result.explicitAcks.toSorted()).toEqual(["m0", "m1", "m2", "m3"]);
+    expect(result.explicitAcks.toSorted()).toEqual(["m0", "m1", "m2", "m3", "m4"]);
     expect(result.retryMessages).toEqual([]);
   });
 });

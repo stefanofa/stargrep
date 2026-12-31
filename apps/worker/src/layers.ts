@@ -1,9 +1,11 @@
 import type * as Cloudflare from "@alchemy.run/cloudflare";
+import * as Batches from "@stargrep/ai/batches";
 import type * as Embeddings from "@stargrep/ai/embeddings";
 import type * as TextGeneration from "@stargrep/ai/text-generation";
 import { FetchIcon, IconHttp, IconQueue, IconStore, Normalize } from "@stargrep/core/icons";
-import { BlobStore, EnrichQueue, SummaryAllowance } from "@stargrep/core/repos";
+import { BlobStore, EnrichQueue, SummaryAllowance, SummaryBatches } from "@stargrep/core/repos";
 import { StarSync, SyncQueue } from "@stargrep/core/stars";
+import type * as Db from "@stargrep/db";
 import * as GitHub from "@stargrep/github/github";
 import type * as TokenGate from "@stargrep/github/token-gate";
 import * as Ai from "@stargrep/runtime/ai-key";
@@ -158,6 +160,21 @@ export const summaryAllowance = Effect.map(Ai.aiSetup, (ai) =>
   ai.provider === "fake" ? SummaryAllowance.layerUnmetered : SummaryAllowance.layerMetered,
 );
 
+type LayerSummaryBatches = Layer.Layer<
+  SummaryBatches.SummaryBatches | Batches.Batches,
+  never,
+  Db.Db | Db.Transactions | BlobStore.BlobStore
+>;
+
+// A stage with no batch API, or with no crons to send what it gathers, asks for every summary directly.
+export const summaryBatches = (crons: boolean) =>
+  Effect.map(Ai.aiSetup, (ai) =>
+    Option.match(crons ? Ai.layerBatches(ai) : Option.none(), {
+      onNone: (): LayerSummaryBatches => Layer.merge(SummaryBatches.layerNone, Batches.layerNone("none")),
+      onSome: (batches): LayerSummaryBatches => Layer.provideMerge(SummaryBatches.layer, batches),
+    }),
+  );
+
 interface Bindings {
   readonly database: Effect.Effect<Redacted.Redacted<string>, never, RuntimeContext>;
   readonly readmes: Cloudflare.R2.ReadWriteBucketClient;
@@ -169,13 +186,14 @@ interface Bindings {
   readonly userGates: Layer.Layer<UserGates, never, RuntimeContext>;
   readonly ai: Layer.Layer<TextGeneration.TextGeneration | Embeddings.Embeddings>;
   readonly summaryAllowance: Effect.Success<typeof summaryAllowance>;
+  readonly summaryBatches: LayerSummaryBatches;
   readonly adopted: Ref.Ref<boolean>;
 }
 
 // Built again for every invocation, because a socket opened in one request cannot serve another.
 export const layerRuntime = (bindings: Bindings) =>
   Layer.empty.pipe(
-    Layer.provideMerge(FetchIcon.layer),
+    Layer.provideMerge(Layer.merge(FetchIcon.layer, bindings.summaryBatches)),
     Layer.provideMerge(
       Layer.mergeAll(
         GitHub.layer.pipe(Layer.provideMerge(bindings.tokenGate)),

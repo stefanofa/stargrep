@@ -1,3 +1,4 @@
+import type * as Batches from "@stargrep/ai/batches";
 import * as Fake from "@stargrep/ai/fake";
 import * as Gateway from "@stargrep/ai/gateway";
 import * as Models from "@stargrep/ai/models";
@@ -5,7 +6,8 @@ import * as StandIn from "@stargrep/ai/stand-in";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
-import type * as Option from "effect/Option";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { optionalSecret } from "./config.ts";
@@ -42,6 +44,14 @@ export const aiSetup: Config.Config<AiSetup> = aiProvider.pipe(
 // The main Worker's summaries and embeddings.
 export const layerModels = (ai: AiSetup) =>
   ai.provider === "fake" ? StandIn.layerModels : Gateway.layerModelsForKey(ai.key, { batch: false });
+
+// The batch API the main Worker sends background summaries through. None on the stand-ins and without a key.
+export const layerBatches = (ai: AiSetup): Option.Option<Layer.Layer<Batches.Batches>> =>
+  ai.provider === "fake"
+    ? Option.none()
+    : Option.map(ai.key, (apiKey) =>
+        Gateway.layerBatches(Models.summaryModel).pipe(Layer.provide(Gateway.layerProvider({ apiKey }))),
+      );
 
 // The web Worker's planner and query embeddings.
 export const layerSearch = (ai: AiSetup) =>

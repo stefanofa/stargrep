@@ -35,6 +35,7 @@ import {
   iconSource,
   metadataEmbeddingDue,
   pendingEnrichment,
+  readingState,
   repoIconChecks,
   repoMetrics,
   repos,
@@ -407,6 +408,12 @@ export interface Queries {
   readonly settleFailures: (settled: LeaseFailures) => Effect.Effect<void, DbQueryFailed>;
   // The repos the sweep sends, in the order the summary cap spends in.
   readonly sweepable: (query: SweepQuery) => Effect.Effect<ReadonlyArray<RepoId>, DbQueryFailed | DbRowInvalid>;
+  // The repos among these whose summary must not wait for a batch: one a library shows as still loading, one a signed-in
+  // user starred that the summary cap deferred, and one whose last attempt failed, since a batch with the same prompts
+  // would replay that failure.
+  readonly dueDirectly: (
+    ids: ReadonlyArray<RepoId>,
+  ) => Effect.Effect<ReadonlyArray<RepoId>, DbQueryFailed | DbRowInvalid>;
   // These repos in the order the summary cap spends in, as their rows stand now.
   readonly inSummaryOrder: (
     ids: ReadonlyArray<RepoId>,
@@ -989,6 +996,18 @@ export const make = Effect.fn("Db.repos.make")(function* (configuredModel: Embed
           .limit(limit),
       ).pipe(
         Effect.flatMap(decodeIds("repos.sweepable")),
+        Effect.map((rows) => rows.map((row) => row.id)),
+      ),
+    dueDirectly: (ids) =>
+      run("repos.dueDirectly", (db) =>
+        db
+          .select({ id: repos.id })
+          .from(repos)
+          .where(
+            sql`${repos.id} = any(${sql.param([...ids])}::bigint[]) and (${repos.enrichFailures} > 0 or ${readingState(repos)} = 'unread' or (${repos.userStarred} and ${readingState(repos)} = 'queued'))`,
+          ),
+      ).pipe(
+        Effect.flatMap(decodeIds("repos.dueDirectly")),
         Effect.map((rows) => rows.map((row) => row.id)),
       ),
     inSummaryOrder: (ids) =>

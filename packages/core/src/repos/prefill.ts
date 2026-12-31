@@ -5,17 +5,17 @@ import { summaryRecipe } from "@stargrep/ai/models";
 import { countTokens } from "@stargrep/ai/port";
 import * as Summarize from "@stargrep/ai/summarize";
 import * as TextGeneration from "@stargrep/ai/text-generation";
+import * as Analytics from "@stargrep/analytics/analytics";
 import * as Db from "@stargrep/db";
 import { Embedding, type EmbeddingModelMismatch } from "@stargrep/db/embedding";
 import type { DbQueryFailed, DbRowInvalid } from "@stargrep/db/errors";
 import { type GitHubError, isPermanent } from "@stargrep/github/errors";
 import * as GitHub from "@stargrep/github/github";
-import { Login, ObjectId, type RepoFacts, RepoId, RepoName } from "@stargrep/github/schemas";
-import { BatchId, InputHash } from "@stargrep/knowledge/ids";
+import type { ObjectId, RepoFacts, RepoId } from "@stargrep/github/schemas";
+import type { BatchId } from "@stargrep/knowledge/ids";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -32,14 +32,13 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as RepoKnowledge from "../knowledge/repo-knowledge.ts";
 import { waitForGitHub } from "../limits/github-wait.ts";
+import * as RateLine from "../limits/rate-line.ts";
+import * as BatchManifests from "./batch-manifests.ts";
+import { batchLease, decodeStored, type Item, type StoredItem, type StoredRequest } from "./batch-manifests.ts";
 import * as BlobStore from "./blob-store.ts";
 import { AnswerNotSaved, ownError, settlement } from "./enrich-repo.ts";
 import * as EnrichRetry from "./enrich-retry.ts";
 
-// The lease a prefill batch holds, longer than the Gateway's 24-hour batch window, so no sweep or consumer finds one of
-// its repos due while the batch is open. A driver waiting on a batch renews it every leaseRenewal, and resume moves it
-// forward too.
-export const batchLease = Duration.hours(26);
 export const leaseRenewal = Duration.hours(1);
 // A batch still unanswered after the provider's window and an hour more is left open for a later run.
 export const collectDeadline = Duration.hours(25);
@@ -65,33 +64,7 @@ const chunkRetry = Schedule.exponential("5 seconds").pipe(
 );
 const chunkRetries = 8;
 
-// What the request object holds: the exact request, and for each item what capture and embedding need. Resume reads
-// it back instead of rebuilding prompts from facts that may have moved since.
-const StoredItem = Schema.Struct({
-  repoId: RepoId,
-  inputHash: InputHash,
-  readmeOid: Schema.NullOr(ObjectId),
-  owner: Login,
-  name: RepoName,
-  description: Schema.NullOr(Schema.String),
-  input: Schema.Struct({
-    fullName: Schema.String,
-    description: Schema.String,
-    topics: Schema.Array(Schema.String),
-    readme: Schema.String,
-  }),
-});
-type StoredItem = typeof StoredItem.Type;
-
-export const StoredRequest = Schema.Struct({ request: Batches.BatchRequest, items: Schema.Array(StoredItem) });
-export type StoredRequest = typeof StoredRequest.Type;
-
-const StoredJson = Schema.fromJsonString(StoredRequest);
-const encodeStored = Schema.encodeEffect(StoredJson);
-const decodeStored = Schema.decodeUnknownOption(StoredJson);
 const decodeEmbedding = Schema.decodeUnknownEffect(Embedding);
-
-export const requestObjectKey = (requestKey: string) => `prefill/requests/${requestKey}.json`;
 
 // What became of one repo in a run.
 export const outcomes = [
@@ -213,6 +186,11 @@ export interface PrefillOptions {
   // How much the summary model may think, for a trial. Each stored request records it, so a resumed manifest and its
   // fallback ask at the level they were written with. Defaults to the summary's own, none.
   readonly summaryReasoning?: TextGeneration.Reasoning;
+  // The Worker's run, which never waits for a batch. It first joins the summaries enrichment gathered into one manifest,
+  // at most chunk of them, sends what is unsent, and collects only the batches that finished. It never renews a
+  // lease, so a batch the provider forgets or never finishes leaves its repos due again when that runs out. A summary
+  // whose batch failed or was refused counts one failure, so the sweep asks for it directly instead of in another batch.
+  readonly detached?: boolean;
 }
 
 // Another driver holds the prefill and its heartbeat is fresh.
@@ -282,21 +260,23 @@ export class Prefill extends Context.Service<
   }
 >()("@stargrep/core/repos/prefill") {}
 
-// One item of a request: the prompt sent, and what capture and embedding need about it.
-interface Item {
-  readonly stored: StoredItem;
-  readonly text: string;
-}
-
 interface Answered {
   readonly item: StoredItem;
   readonly answer: Result.Result<Summarize.RepoSummary, AiError>;
   readonly direct: boolean;
 }
 
-const newId = SecureRandom.SecureRandom.use((random) => random.uuidV4()).pipe(
-  Effect.provide(SecureRandom.layerWebCrypto),
-);
+// What the driver learned about a batch. Refused means the provider will not take the request, so no batch exists.
+type Obtained = Batches.Collected | { readonly _tag: "Refused"; readonly detail: string };
+
+// A batch lease that ends after each of these, since a lease's end names it and repos move between manifests by it.
+const leaseAfter = (current: ReadonlyArray<DateTime.Utc>) =>
+  Effect.map(DateTime.now, (now) =>
+    current.reduce(
+      (until, lease) => (DateTime.isGreaterThan(until, lease) ? until : DateTime.addDuration(lease, "1 millis")),
+      DateTime.addDuration(now, batchLease),
+    ),
+  );
 
 const budgetRetry = waitForGitHub<GitHubError>("Prefill");
 
@@ -337,14 +317,12 @@ const byBytes = (group: ReadonlyArray<Answered>): Array<Array<Answered>> => {
   return groups;
 };
 
-const itemsOf = (stored: StoredRequest, open: ReadonlySet<number>) =>
-  Arr.zip(stored.items, stored.request.prompts).flatMap(([item, text], index) =>
-    open.has(item.repoId) ? [{ item: { stored: item, text } satisfies Item, index }] : [],
-  );
-
 // A failed answer is asked once more in a fallback, unless the model refused it, which a second ask would repeat.
 const askAgain = (answer: Result.Result<Summarize.RepoSummary, AiError>) =>
   Result.isFailure(answer) && answer.failure._tag !== "AiRefused";
+
+const keyHeld = ({ repos }: KeyHeld) =>
+  Effect.logError("Prefill chunk's request key is held by an open manifest, so it waits for that one", { repos });
 
 // The answer an item gets when its batch had none that decodes: the error a direct call would have given, so settling
 // it counts the same failures enrichment counts.
@@ -364,8 +342,15 @@ const make = Effect.gen(function* () {
   const textGeneration = yield* TextGeneration.TextGeneration;
   const embeddings = yield* Embeddings.Embeddings;
 
+  const writeManifest = (input: Parameters<typeof BatchManifests.write>[0]) =>
+    BatchManifests.write(input).pipe(
+      Effect.provideService(Db.Db, db),
+      Effect.provideService(BlobStore.BlobStore, blobs),
+    );
+
   const run = Effect.fn("Prefill.run")(function* (options: PrefillOptions) {
-    const owner = yield* newId;
+    const owner = yield* BatchManifests.newId;
+    const detached = options.detached ?? false;
     const done = options.progress ?? progress();
     const { outcomes: seen, unresolved, usage, counts, stuck, retried, captures } = done;
     // A repo keeps the first outcome the run gave it, so one a resumed manifest saved is not reported again as done.
@@ -476,6 +461,22 @@ const make = Effect.gen(function* () {
       return Effect.all([
         countTokens(answerModel, "input", used.inputTokens),
         countTokens(answerModel, "output", used.outputTokens),
+        Analytics.capture(
+          Analytics.Event.ModelCall({
+            operation: "generate",
+            purpose: "summary",
+            provider: batches.provider,
+            model: answerModel,
+            latencyMillis: undefined,
+            inputTokens: used.inputTokens,
+            outputTokens: used.outputTokens,
+            cacheReadTokens: used.cacheReadTokens,
+            cacheWriteTokens: used.cacheWriteTokens,
+            costUsd: used.costUsd,
+            error: undefined,
+            traceId: undefined,
+          }),
+        ),
         Effect.sync(() => usage.push({ manifest: manifestId, repoId: item.repoId, ...used })),
       ]).pipe(
         Effect.andThen(Summarize.answerOf(item.input, output)),
@@ -558,6 +559,7 @@ const make = Effect.gen(function* () {
       answerModel: string,
       group: ReadonlyArray<Answered>,
     ) {
+      const modelOf = (entry: Answered) => (entry.direct ? textGeneration.model : answerModel);
       const answered = group.flatMap((entry) =>
         Result.isSuccess(entry.answer) ? [{ entry, summary: entry.answer.success }] : [],
       );
@@ -574,7 +576,7 @@ const make = Effect.gen(function* () {
             readmeOid,
             inputHash,
             source: source(entry),
-            model: entry.direct ? textGeneration.model : answerModel,
+            model: modelOf(entry),
             answer: summary,
             lease: manifest.leaseUntil,
           };
@@ -589,7 +591,10 @@ const make = Effect.gen(function* () {
         ...results.flatMap(([{ entry }, outcome]) =>
           Result.isFailure(outcome) ? [{ id: entry.item.repoId, error: outcome.failure }] : [],
         ),
-      ].map(({ id, error }) => ({ id, error, settled: settlement(error) }));
+      ].map(({ id, error }) => {
+        const settled = settlement(error);
+        return { id, error, settled: detached && settled === "release" ? ("count" as const) : settled };
+      });
       yield* db.repos.settleFailures({
         until: manifest.leaseUntil,
         failures: failures.flatMap(({ id, settled }) => (settled === "keep" ? [] : [{ id, settled }])),
@@ -610,9 +615,12 @@ const make = Effect.gen(function* () {
       );
       const saved = results.flatMap(([{ entry }, outcome]) =>
         Result.isSuccess(outcome) && outcome.success._tag === "Saved"
-          ? [{ item: entry.item, summary: outcome.success.summary, keywords: outcome.success.keywords }]
+          ? [{ item: entry.item, model: modelOf(entry), ...outcome.success }]
           : [],
       );
+      yield* Effect.forEach(saved, ({ model }) => Analytics.capture(Analytics.Event.SummaryGenerated({ model })), {
+        discard: true,
+      });
       yield* projector.projectSaved(saved.map(({ item }) => item.repoId));
       yield* embed(saved);
     });
@@ -658,7 +666,7 @@ const make = Effect.gen(function* () {
           manifest: manifest.id,
           step,
           error: error._tag,
-        }).pipe(Effect.as(Option.none<Batches.Collected>()));
+        }).pipe(Effect.as(Option.none<Obtained>()));
       if (manifest.providerBatchId !== null) {
         const recorded = yield* Effect.result(batches.collect(manifest.providerBatchId, size));
         if (Result.isFailure(recorded)) return yield* keepOpen("collect", recorded.failure);
@@ -680,7 +688,11 @@ const make = Effect.gen(function* () {
         });
       }
       const submitted = yield* Effect.result(batches.submit(stored.request));
-      if (Result.isFailure(submitted)) return yield* keepOpen("submit", submitted.failure);
+      if (Result.isFailure(submitted)) {
+        return detached && submitted.failure._tag === "AiRequestFailed"
+          ? Option.some<Obtained>({ _tag: "Refused", detail: submitted.failure.detail })
+          : yield* keepOpen("submit", submitted.failure);
+      }
       if (manifest.providerBatchId !== null && manifest.providerBatchId !== submitted.success) {
         done.repaid += owed;
         yield* Effect.logError("Prefill resend started a new provider batch, so its items are paid for again", {
@@ -689,6 +701,7 @@ const make = Effect.gen(function* () {
         });
       }
       yield* db.knowledge.submittedBatch({ id: manifest.id, providerBatchId: submitted.success });
+      if (detached) return Option.none();
       const collected = yield* Effect.result(batches.collect(submitted.success, size));
       if (Result.isFailure(collected)) return yield* keepOpen("collect", collected.failure);
       if (collected.success._tag === "Unknown") {
@@ -709,42 +722,36 @@ const make = Effect.gen(function* () {
       items: ReadonlyArray<Item>,
     ) {
       const request: Batches.BatchRequest = { ...stored.request, prompts: items.map(({ text }) => text), attempt: 2 };
-      const requestKey = yield* Batches.requestKey(request);
-      const later = DateTime.addDuration(yield* DateTime.now, batchLease);
-      const until = DateTime.isGreaterThan(later, parent.leaseUntil)
-        ? later
-        : DateTime.addDuration(parent.leaseUntil, Duration.millis(1));
-      const draft: Db.NewManifest = {
-        id: BatchId.make(yield* newId),
-        adapter: parent.adapter,
-        model: request.model,
-        recipe: parent.recipe,
-        requestKey,
-        requestObject: requestObjectKey(requestKey),
-        repoIds: items.map(({ stored: item }) => item.repoId),
-        inputHashes: items.map(({ stored: item }) => item.inputHash),
-        leaseUntil: until,
-        retryOf: parent.id,
-      };
-      const childStored: StoredRequest = { request, items: items.map(({ stored: item }) => item) };
-      const object = yield* Effect.orDie(encodeStored(childStored));
+      const until = yield* leaseAfter([parent.leaseUntil]);
+      const repoIds = items.map(({ stored: item }) => item.repoId);
       const written = yield* transactions.withTransaction(
         Effect.gen(function* () {
-          const id = yield* db.knowledge.prepareBatch(draft);
-          if (Option.isNone(id)) return Option.none();
-          const moved = yield* db.knowledge.moveLease({ ids: draft.repoIds, from: parent.leaseUntil, to: until });
-          yield* blobs.put(draft.requestObject, object);
-          return Option.some({ id: id.value, moved });
+          const child = yield* writeManifest({
+            under: "requests",
+            adapter: parent.adapter,
+            recipe: parent.recipe,
+            request,
+            items,
+            leaseUntil: until,
+            retryOf: parent.id,
+          });
+          if (Option.isNone(child)) return Option.none();
+          const moved = yield* db.knowledge.moveLease({ ids: repoIds, from: parent.leaseUntil, to: until });
+          return Option.some({ ...child.value, moved });
         }),
       );
       if (Option.isNone(written)) {
-        mark(draft.repoIds, "waiting");
+        mark(repoIds, "waiting");
         return;
       }
-      const manifest: Db.Manifest = { ...draft, id: written.value.id, providerBatchId: null, state: "prepared" };
+      const { manifest, stored: childStored, moved } = written.value;
       counts.fallbacks++;
-      retried.push(...written.value.moved);
-      yield* settle(manifest, childStored, new Set(written.value.moved), false);
+      retried.push(...moved);
+      // The Worker's summary cap counts these second asks too, and never holds one back.
+      if (detached && moved.length > 0) {
+        yield* RateLine.reserve(db.rateLines, RateLine.summaryAll, yield* DateTime.now, moved.length, true);
+      }
+      yield* settle(manifest, childStored, new Set(moved), false);
     });
 
     // Every item of the manifest that still holds its lease gets an answer, in groups, and the manifest closes once
@@ -756,15 +763,17 @@ const make = Effect.gen(function* () {
       open: ReadonlySet<number>,
       resumed: boolean,
     ) => Effect.Effect<void, PrefillAbort> = Effect.fn("Prefill.settle")(function* (manifest, stored, open, resumed) {
-      const pending = itemsOf(stored, open);
+      const pending = BatchManifests.itemsOf(stored, open);
       const close = Effect.fn("Prefill.close")(function* (closing: Db.Manifest) {
         if (yield* db.knowledge.closeBatch(closing)) counts.closed++;
+      });
+      const drop = Effect.fn("Prefill.drop")(function* (unsent: Db.Manifest) {
+        if (yield* db.knowledge.dropBatch({ manifest: unsent, owner })) counts.dropped++;
       });
       // A manifest never sent that owes nothing, such as one whose repos another attempt took, is deleted: it paid for
       // nothing, and a Gateway manifest cannot close without a batch.
       if (pending.length === 0 && manifest.providerBatchId === null && manifest.adapter === "gateway-batch") {
-        if (yield* db.knowledge.dropBatch({ manifest, owner })) counts.dropped++;
-        return;
+        return yield* drop(manifest);
       }
       if (pending.length === 0) return yield* close(manifest);
       // The CLI answers each item with its own call. An item whose first call fails is asked again in a fallback
@@ -832,7 +841,8 @@ const make = Effect.gen(function* () {
             )
         ).pipe(Effect.map((answer) => ({ item, answer }))),
       );
-      const final = stored.request.attempt !== undefined;
+      const refused = batch._tag === "Refused";
+      const final = refused || stored.request.attempt !== undefined;
       const settled = results.flatMap(
         ({ item, answer }): Array<Answered> =>
           final || !askAgain(answer) ? [{ item: item.stored, answer, direct: false }] : [],
@@ -843,7 +853,7 @@ const make = Effect.gen(function* () {
       }
       const again = final ? [] : results.flatMap(({ item, answer }) => (askAgain(answer) ? [item] : []));
       if (again.length > 0) yield* fallback(current, stored, again);
-      return yield* close(current);
+      return yield* refused ? drop(current) : close(current);
     });
 
     // Readies a manifest a run left open. Its stored request must still hash to its key, so a resend can only ever find
@@ -880,7 +890,7 @@ const make = Effect.gen(function* () {
         });
         return Option.none();
       }
-      const until = DateTime.addDuration(yield* DateTime.now, batchLease);
+      const until = detached ? manifest.leaseUntil : DateTime.addDuration(yield* DateTime.now, batchLease);
       const open = yield* db.knowledge.extendBatch({ manifest, until });
       counts.resumed++;
       return Option.some({ manifest: { ...manifest, leaseUntil: until }, stored: stored.value, open: new Set(open) });
@@ -897,6 +907,81 @@ const make = Effect.gen(function* () {
         ({ manifest, stored, open }) => settle(manifest, stored, open, true),
         { concurrency: "unbounded", discard: true },
       );
+    });
+
+    // Whether a detached run may take a manifest now: it was never sent, or its batch finished. A check that fails leaves
+    // the batch for the next run.
+    const collectable = (manifest: Db.Manifest) =>
+      manifest.providerBatchId === null
+        ? Effect.succeed(true)
+        : batches.finished(manifest.providerBatchId).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Prefill batch left open for a later run", {
+                manifest: manifest.id,
+                step: "check",
+                error: error._tag,
+              }).pipe(Effect.as(false)),
+            ),
+          );
+
+    // One manifest at a time, so a run holds one request in memory however many are open.
+    const resumeDetached = Effect.fn("Prefill.resumeDetached")(function* () {
+      for (const manifest of yield* db.knowledge.openBatches) {
+        if (manifest.adapter !== options.adapter || BatchManifests.isGathered(manifest)) continue;
+        if (!(yield* collectable(manifest))) continue;
+        const readied = yield* ready(manifest);
+        if (Option.isSome(readied))
+          yield* settle(readied.value.manifest, readied.value.stored, readied.value.open, true);
+      }
+    });
+
+    // Moves the summaries enrichment gathered into one manifest and deletes the ones that held them, in one transaction,
+    // so a crash leaves each repo owed by one manifest. Repos gathered under an older recipe or model, or whose stored
+    // request is lost, are due again instead. A repo a person's attempt took back is left to that attempt.
+    const join = Effect.fn("Prefill.join")(function* () {
+      let room = options.chunk;
+      const gathered = (yield* db.knowledge.openBatches).filter(BatchManifests.isGathered).filter(({ repoIds }) => {
+        room -= repoIds.length;
+        return room >= 0;
+      });
+      if (gathered.length === 0) return;
+      const sources = yield* Effect.forEach(gathered, (manifest) =>
+        manifest.recipe === summaryRecipe && manifest.model === model
+          ? Effect.map(blobs.get(manifest.requestObject), (object) => ({
+              manifest,
+              stored: Option.flatMap(object, decodeStored),
+            }))
+          : Effect.succeed({ manifest, stored: Option.none<StoredRequest>() }),
+      );
+      const until = yield* leaseAfter(gathered.map(({ leaseUntil }) => leaseUntil));
+      yield* transactions
+        .withTransaction(
+          Effect.gen(function* () {
+            const items: Array<Item> = [];
+            yield* db.knowledge.lockRepos(gathered.flatMap(({ repoIds }) => repoIds));
+            for (const { manifest, stored } of sources) {
+              if (Option.isSome(stored)) {
+                const from = manifest.leaseUntil;
+                const moved = yield* db.knowledge.moveLease({ ids: manifest.repoIds, from, to: until });
+                items.push(...BatchManifests.itemsOf(stored.value, new Set(moved)).map(({ item }) => item));
+              }
+              if (!(yield* db.knowledge.dropBatch({ manifest, owner }))) return yield* new PrefillOwnershipLost();
+            }
+            if (items.length === 0) return;
+            const written = yield* writeManifest({
+              under: "requests",
+              adapter: options.adapter,
+              recipe: summaryRecipe,
+              request: Summarize.batchRequest(model, items),
+              items,
+              leaseUntil: until,
+              retryOf: null,
+            });
+            if (Option.isNone(written)) return yield* new KeyHeld({ repos: items.length });
+            counts.created++;
+          }),
+        )
+        .pipe(Effect.catchTags({ KeyHeld: keyHeld }));
     });
 
     // GitHub facts for a chunk: by node ID where Stargrep knows it, and by name otherwise or when the node is gone or
@@ -980,62 +1065,27 @@ const make = Effect.gen(function* () {
             );
             const held = leases.filter((lease) => !lease.leased).map((lease) => lease.id);
             if (leased.length === 0) return { held, written: Option.none() };
-            const prompted = leased.flatMap((lease) => {
+            const items = leased.flatMap((lease) => {
               const entry = byId.get(lease.id);
-              if (entry === undefined) return [];
-              const { facts, readme: text } = entry;
-              const prompt = Summarize.promptOf({
-                fullName: `${facts.owner}/${facts.name}`,
-                description: facts.description,
-                topics: facts.topics,
-                language: facts.language,
-                readme: text,
-              });
-              const item: StoredItem = {
-                repoId: lease.id,
-                inputHash: lease.inputHash,
-                readmeOid: facts.readme?.oid ?? null,
-                owner: facts.owner,
-                name: facts.name,
-                description: facts.description,
-                input: prompt.input,
-              };
-              return [{ prompt, item }];
+              return entry === undefined ? [] : [BatchManifests.itemOf(entry.facts, lease.inputHash, entry.readme)];
             });
-            const request = Summarize.batchRequest(
-              model,
-              prompted.map(({ prompt }) => prompt),
-              options.summaryReasoning,
-            );
-            const requestKey = yield* Batches.requestKey(request);
-            const draft: Db.NewManifest = {
-              id: BatchId.make(yield* newId),
+            const written = yield* writeManifest({
+              under: "requests",
               adapter: options.adapter,
-              model,
               recipe: summaryRecipe,
-              requestKey,
-              requestObject: requestObjectKey(requestKey),
-              repoIds: leased.map((lease) => lease.id),
-              inputHashes: leased.map((lease) => lease.inputHash),
+              request: Summarize.batchRequest(model, items, options.summaryReasoning),
+              items,
               leaseUntil: until,
               retryOf: null,
-            };
-            const id = yield* db.knowledge.prepareBatch(draft);
-            if (Option.isNone(id)) return yield* new KeyHeld({ repos: draft.repoIds.length });
-            const manifest: Db.Manifest = { ...draft, id: id.value, providerBatchId: null, state: "prepared" };
-            const stored: StoredRequest = { request, items: prompted.map(({ item }) => item) };
-            // The object is stored before the manifest commits, so every committed manifest can be resumed. A run that
-            // stalls after the commit leaves a manifest the next driver resumes rather than drops.
-            yield* blobs.put(manifest.requestObject, yield* Effect.orDie(encodeStored(stored)));
-            return { held, written: Option.some({ manifest, stored }) };
+            });
+            if (Option.isNone(written)) return yield* new KeyHeld({ repos: items.length });
+            return { held, written };
           }),
         )
         .pipe(
           Effect.catchTags({
-            KeyHeld: ({ repos }) =>
-              Effect.logError("Prefill chunk's request key is held by an open manifest, so it waits for that one", {
-                repos,
-              }).pipe(Effect.as({ held: readable.map(({ facts }) => facts.id), written: Option.none() })),
+            KeyHeld: (error) =>
+              Effect.as(keyHeld(error), { held: readable.map(({ facts }) => facts.id), written: Option.none() }),
           }),
         );
       mark(prepared.held, "held");
@@ -1111,7 +1161,14 @@ const make = Effect.gen(function* () {
     });
 
     const work = Effect.gen(function* () {
-      yield* resume(() => true);
+      if (detached) {
+        yield* join();
+        yield* resumeDetached();
+      } else {
+        // The claude CLI adapter has no batch API and may lack the Worker's stored requests, so it leaves those batches.
+        const mine = ({ adapter }: Db.Manifest) => options.adapter === "gateway-batch" || adapter === options.adapter;
+        yield* resume((manifest) => mine(manifest) && !BatchManifests.isGathered(manifest));
+      }
       const sorted = Arr.sort(
         Arr.dedupeWith(options.refs, (a, b) => a.id === b.id),
         Order.mapInput(Order.Number, (ref: GitHub.ArchiveRef) => ref.id),
