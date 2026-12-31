@@ -5,7 +5,7 @@ import type { Plugin } from "vite";
 const logosPath = `${iconsPath}${logoPrefix}`;
 
 // Topic logos ship as static assets at the URLs topicIcon names, so Cloudflare answers them from the visitor's edge
-// instead of the Worker placed in IAD. public/_headers makes them immutable, since each name carries a hash of its bytes.
+// instead of the Worker, which is placed next to the database. public/_headers makes them immutable, since each name carries a hash of its bytes.
 export const topicLogos = (): Plugin => ({
   name: "stargrep:topic-logos",
   configureServer(server) {

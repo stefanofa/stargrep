@@ -236,13 +236,13 @@ The Gateway key only embeds each new summary, with the model prod's embeddings u
 
 ### Run pilot 2
 
-Pilot 2 (`rollout.md` in the design) asks its 300 repos through the real Gateway batch path, so it pays for about 300 summaries. It runs on a temporary Neon branch of prod, never on prod itself. Nothing runs against a branch, so no sweep or queue consumer competes with the driver.
+Pilot 2 (`rollout.md` in the design) asks its 300 repos through the real Gateway batch path, so it pays for about 300 summaries. It runs on a temporary copy of prod's database, never on prod itself. Nothing else runs against the copy, so no sweep or queue consumer competes with the driver.
 
-1. Branch prod after a deploy that includes the `prefill_owner` migration, so the branch has the manifest tables. Keep the branch's URL in a private file outside the repo, and delete the branch and the file when the pilot ends.
+1. Copy prod after a deploy that includes the `prefill_owner` migration, so the copy has the manifest tables. Dump it through the SSH forward in `scripts/host-connection.ts` into a local Postgres 18 with pgvector, and delete the copy when the pilot ends.
 2. Set every variable the commands read, in the shell that runs them:
 
    ```sh
-   export DATABASE_URL=...          # the pilot branch, never prod
+   export DATABASE_URL=...          # the pilot copy, never prod
    export GITHUB_TOKEN=...          # reads facts and READMEs
    export AI_GATEWAY_API_KEY=...    # the batch summaries and their embeddings
    export PREFILL_R2_BUCKET=...     # keeps the request objects that resume a paid batch
@@ -361,16 +361,15 @@ Each preview stage gets its own Neon branch in the project `stargrep-previews-us
    bun scripts/host-secrets.ts
    ```
 
-5. Restore the latest backup, when there is one. The second script starts Postgres, which replays the changes shipped after that backup.
+   When the bucket already holds backups, `stargrep-backup-setup` fails here, because the new database is not the one they came from. The restore below fixes that.
+
+5. Restore the latest backup, when there is one. This replaces the server's database with that backup and every change shipped after it, then starts everything.
 
    ```sh
-   ssh root@<address> 'systemctl stop cloudflared postgresql && find /var/lib/postgresql/18 -mindepth 1 -delete &&
-     cd / && set -a && . /var/lib/stargrep-secrets/backup.env && set +a &&
-     runuser -u postgres -- pgbackrest --stanza=stargrep restore'
-   bun scripts/host-secrets.ts
+   ssh root@<address> stargrep-restore
    ```
 
-To go back to an earlier moment instead, add `--type=time --target='2026-12-31 08:00:00+00' --target-action=promote` to the restore. Backups reach back about a week at least.
+The same command goes back to an earlier moment, up to about a week ago: `ssh root@<address> stargrep-restore 2026-12-31 08:00:00+00`. It loses every change after that moment.
 
 After a change to `infra/host` reaches `main`, the server picks it up that night. To apply it at once, run `ssh root@<address> systemctl start nixos-upgrade`. `ssh root@<address> nixos-rebuild switch --rollback` goes back to the previous config until the next night.
 

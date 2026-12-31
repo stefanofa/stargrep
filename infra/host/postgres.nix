@@ -18,6 +18,9 @@ in
     address = [ "10.77.0.1/32" ];
   };
 
+  # Lets Postgres start before that address is up. Without it, a boot in the wrong order would leave it unreachable.
+  boot.kernel.sysctl."net.ipv4.ip_nonlocal_bind" = 1;
+
   services.postgresql = {
     enable = true;
     package = pkgs.postgresql_18;
@@ -40,11 +43,10 @@ in
     # and only to its own database, over TLS.
     authentication = pkgs.lib.mkForce ''
       local   all       postgres                 peer
-      hostssl stargrep  stargrep  127.0.0.1/32   scram-sha-256
       hostssl stargrep  stargrep  10.77.0.1/32   scram-sha-256
     '';
     settings = {
-      listen_addresses = pkgs.lib.mkForce "127.0.0.1,10.77.0.1";
+      listen_addresses = pkgs.lib.mkForce "10.77.0.1";
       ssl = true;
       ssl_cert_file = "/var/lib/postgresql/tls/server.crt";
       ssl_key_file = "/var/lib/postgresql/tls/server.key";
@@ -95,6 +97,8 @@ in
   boot.kernel.sysctl."vm.nr_hugepages" = 580;
 
   systemd.services.postgresql.serviceConfig = {
+    # After a restore it first replays every change since the backup, which can take longer than the default 2 minutes.
+    TimeoutStartSec = "infinity";
     # Under memory pressure the kernel ends something else first.
     OOMScoreAdjust = -900;
     Environment = [ "PG_OOM_ADJUST_FILE=/proc/self/oom_score_adj PG_OOM_ADJUST_VALUE=0" ];
@@ -111,7 +115,7 @@ in
       mkdir -p /var/lib/postgresql/tls
       cd /var/lib/postgresql/tls
       openssl req -new -x509 -days 7300 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
-        -subj /CN=stargrep-database -addext subjectAltName=IP:10.77.0.1,IP:127.0.0.1 -keyout server.key -out server.crt
+        -subj /CN=stargrep-database -addext subjectAltName=IP:10.77.0.1 -keyout server.key -out server.crt
       chown -R postgres:postgres /var/lib/postgresql/tls
     '';
     serviceConfig.Type = "oneshot";

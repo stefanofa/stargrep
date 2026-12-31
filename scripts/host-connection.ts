@@ -48,7 +48,7 @@ const listening = async () => {
 // Opens an SSH forward to the production database for the scope of `use`. The server gives the `migrate` user no shell
 // and lets it reach nothing but Postgres. HOST_MIGRATE_KEY_FILE names its private key.
 export const withProductionDatabase = async <A>(
-  database: { readonly name: string; readonly user: string; readonly port: number },
+  database: { readonly name: string; readonly user: string; readonly address: string; readonly port: number },
   use: (config: { host: string; port: number; database: string; user: string; password: string }) => Promise<A>,
 ) => {
   const keyFile = process.env.HOST_MIGRATE_KEY_FILE;
@@ -60,7 +60,7 @@ export const withProductionDatabase = async <A>(
       "ssh",
       ...sshOptions,
       ...["-i", keyFile, "-o", "IdentitiesOnly=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15"],
-      ...["-N", "-L", `127.0.0.1:${localPort}:127.0.0.1:${database.port}`, `migrate@${hostAddress}`],
+      ...["-N", "-L", `127.0.0.1:${localPort}:${database.address}:${database.port}`, `migrate@${hostAddress}`],
     ],
     { stdout: "ignore", stderr: "inherit" },
   );

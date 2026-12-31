@@ -1,5 +1,6 @@
 # Encrypted backups in Cloudflare R2, away from this machine's provider. Every change ships within 5 minutes, so the
-# database can be restored as it was at any moment of the last two weeks.
+# database can be restored as it was at any moment of at least the last week. A second copy stays on this disk, out of
+# reach of anyone who gets hold of a Cloudflare key.
 { config, pkgs, ... }:
 let
   postgres = config.services.postgresql.finalPackage;
@@ -27,12 +28,31 @@ let
       IOWeight = 20;
     };
   };
+  # Puts the newest backup and every change after it in place of the database, or stops at the moment given as its
+  # argument, such as 2026-12-31 08:00:00+00.
+  restore = pkgs.writeShellScriptBin "stargrep-restore" ''
+    set -euo pipefail
+    set -a
+    . ${credentials}
+    set +a
+    systemctl stop cloudflared postgresql
+    target=()
+    if [ $# -gt 0 ]; then target=(--type=time "--target=$*" --target-action=promote); fi
+    cd /
+    ${pkgs.util-linux}/bin/runuser -u postgres -- ${pgbackrest} --delta "''${target[@]}" restore
+    systemctl start postgresql stargrep-database stargrep-backup-setup cloudflared
+  '';
 in
 {
-  environment.systemPackages = [ pkgs.pgbackrest ];
+  environment.systemPackages = [
+    pkgs.pgbackrest
+    restore
+  ];
   # The bucket's name, its endpoint, and every secret come from the credentials file.
   environment.etc."pgbackrest/pgbackrest.conf".text = ''
     [global]
+    # Postgres runs this to replay changes after a restore, and its service has no pgbackrest on its path.
+    cmd=${pkgs.pgbackrest}/bin/pgbackrest
     repo1-type=s3
     repo1-path=/stargrep
     repo1-s3-region=auto
@@ -41,6 +61,10 @@ in
     repo1-retention-full=2
     repo1-bundle=y
     repo1-block=y
+    repo2-path=/var/lib/pgbackrest/local
+    repo2-retention-full=1
+    repo2-bundle=y
+    repo2-block=y
     compress-type=zst
     compress-level=3
     process-max=3
@@ -84,7 +108,10 @@ in
     wantedBy = [ "multi-user.target" ];
     script = ''
       # Creating it takes a lock that an upload in progress holds, so it happens only once.
-      ${pgbackrest} repo-ls archive/stargrep/archive.info | grep -q . || ${pgbackrest} stanza-create
+      for repo in 1 2; do
+        ${pgbackrest} --repo=$repo repo-ls archive/stargrep/archive.info | grep -q . || missing=1
+      done
+      [ -z "''${missing:-}" ] || ${pgbackrest} stanza-create
       psql -qd stargrep -v ON_ERROR_STOP=1 <<'SQL'
       create schema if not exists ops;
       create table if not exists ops.checks (name text primary key, passed_at timestamptz not null, used int);
@@ -110,15 +137,20 @@ in
     };
   };
 
-  # Runs after an update went through, so the daily check notices when they stop.
+  # Runs after an update, and records it only once the machine runs what it built, so the daily check notices when
+  # updates stop.
   systemd.services.nixos-upgrade.serviceConfig.ExecStartPost = "+${pkgs.writeShellScript "record-update" ''
+    [ "$(readlink -f /run/current-system)" = "$(readlink -f /nix/var/nix/profiles/system)" ] || exit 0
     ${pkgs.util-linux}/bin/runuser -u postgres -- ${postgres}/bin/${pkgs.lib.trim (record "update")}
   ''}";
 
   systemd.services.stargrep-backup = job // {
     script = ''
       # A full copy on Sundays, and what changed since the last backup on the other days.
-      ${pgbackrest} --type=$([ "$(date +%u)" = 7 ] && echo full || echo incr) backup
+      type=$([ "$(date +%u)" = 7 ] && echo full || echo incr)
+      # This disk first, so R2 being down does not cost that copy too.
+      ${pgbackrest} --repo=2 --type=$type backup
+      ${pgbackrest} --repo=1 --type=$type backup
       ${record "backup"}
     '';
   };
@@ -130,7 +162,7 @@ in
     };
   };
 
-  # A backup counts once it has been restored. This one restores the newest into a spare folder, starts a second Postgres
+  # A backup counts once it has been restored. This one restores the newest from R2 into a spare folder, starts a second Postgres
   # on it with no network, and reads the repos table through.
   systemd.services.stargrep-restore-check = job // {
     script = ''
@@ -139,7 +171,7 @@ in
       trap cleanup EXIT
       cleanup
       mkdir -m 700 "$target"
-      ${pgbackrest} --pg1-path="$target" --type=immediate --target-action=promote --archive-mode=off restore
+      ${pgbackrest} --repo=1 --pg1-path="$target" --type=immediate --target-action=promote --archive-mode=off restore
       cat > "$target/postgresql.conf" <<CONF
       listen_addresses = '''
       unix_socket_directories = '$target'
@@ -150,7 +182,7 @@ in
       archive_mode = off
       CONF
       echo "local all postgres peer" > "$target/pg_hba.conf"
-      pg_ctl -D "$target" -w -t 1800 -l /dev/stderr start
+      pg_ctl -D "$target" -w -t 1800 -l "$target/log" start || { cat "$target/log"; exit 1; }
       rows=$(psql -h "$target" -p 5499 -d stargrep -Atc "select count(owner) from repos")
       echo "restored repos: $rows"
       [ "$rows" -gt 0 ]

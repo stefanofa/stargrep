@@ -1,5 +1,13 @@
 # The machine itself: disk, network, access, and updates. The database, its backups, and its tunnel have a file each.
 { pkgs, modulesPath, ... }:
+let
+  background = {
+    CPUWeight = 20;
+    IOWeight = 20;
+    MemoryHigh = "1200M";
+    MemoryMax = "1800M";
+  };
+in
 {
   imports = [ (modulesPath + "/profiles/qemu-guest.nix") ];
 
@@ -94,6 +102,11 @@
       # Slows down an address that keeps failing to sign in, then drops it for a while.
       PerSourcePenalties = "authfail:30s max:1h";
     };
+    extraConfig = ''
+      Match User migrate
+        AllowTcpForwarding local
+        AllowStreamLocalForwarding no
+    '';
   };
 
   users.mutableUsers = false;
@@ -105,7 +118,7 @@
     group = "migrate";
     shell = "${pkgs.shadow}/bin/nologin";
     openssh.authorizedKeys.keys = [
-      ''restrict,port-forwarding,permitopen="127.0.0.1:5432" ${builtins.readFile ./keys/migrate.pub}''
+      ''restrict,port-forwarding,permitopen="10.77.0.1:5432" ${builtins.readFile ./keys/migrate.pub}''
     ];
   };
 
@@ -137,11 +150,12 @@
     dates = "weekly";
     options = "--delete-older-than 14d";
   };
-  # A build must not take memory or processor time from the database.
-  systemd.services.nix-daemon.serviceConfig = {
-    CPUWeight = 20;
-    IOWeight = 20;
-    MemoryMax = "1200M";
+  # An update must not take memory or processor time from the database. As root it would build outside the daemon, so it
+  # is told to use it.
+  systemd.services.nix-daemon.serviceConfig = background;
+  systemd.services.nixos-upgrade = {
+    environment.NIX_REMOTE = "daemon";
+    serviceConfig = background;
   };
 
   boot.kernel.sysctl = {
