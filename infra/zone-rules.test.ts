@@ -104,7 +104,10 @@ describe("zone rules", () => {
     // The check lets verified bots through, so the rule that blocks one of them has to come first.
     expect(prod.resources.Filters).toMatchObject({
       Type: "Cloudflare.Ruleset.Ruleset",
-      Props: { phase: "http_request_firewall_custom", rules: [{ action: "block" }, { action: "managed_challenge" }] },
+      Props: {
+        phase: "http_request_firewall_custom",
+        rules: [{ action: "block" }, { action: "managed_challenge" }, { action: "managed_challenge" }],
+      },
     });
     const preview = await Effect.runPromise(declare("pr-7", previewEnv));
     const zoneTypes = ["Cloudflare.Zone.Zone", "Cloudflare.Ruleset.Ruleset"];

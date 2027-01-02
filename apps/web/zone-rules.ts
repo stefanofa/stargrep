@@ -46,26 +46,38 @@ const blockMetaCrawler = {
   action: "block",
 } satisfies Cloudflare.Ruleset.Rule;
 
+// Who passes the checks below without one: a bot Cloudflare verifies, such as one that draws link previews, a signed-in
+// session, and whoever follows a link from another site.
+const unknownVisitor = [
+  "not cf.client.bot",
+  'not http.cookie contains "better-auth.session_token="',
+  'not any(http.request.headers["sec-fetch-site"][*] eq "cross-site")',
+].join(" and ");
+
 // A scraper on thousands of home networks sends a real browser's headers, so Cloudflare checks the browser itself. In
 // the page, a filter or a repo panel changes the address without asking for a page, so a visitor meets the check only
-// by opening or reloading such an address. Verified bots, such as the ones that draw link previews, a signed-in
-// session, and a link followed from another site all pass without it.
+// by opening or reloading such an address.
 const checkFilters = {
   ref: "stargrep_filters_check",
   description: "Check the browser of whoever opens an address robots.txt disallows",
-  expression: [
-    filtered,
-    "not cf.client.bot",
-    'not http.cookie contains "better-auth.session_token="',
-    'not any(http.request.headers["sec-fetch-site"][*] eq "cross-site")',
-  ].join(" and "),
+  expression: `${filtered} and ${unknownVisitor}`,
+  action: "managed_challenge",
+} satisfies Cloudflare.Ruleset.Rule;
+
+// A scraper on Alibaba Cloud's servers, AS45102, opens every page as Chrome. People rarely browse from a data center, so
+// a page opened from there gets the check. Only a browser opening a page names a document as what it fetches, so the
+// API, MCP, and tools that say what they are never meet it.
+const checkScraperNetwork = {
+  ref: "stargrep_scraper_network_check",
+  description: "Check the browser of whoever opens a page from Alibaba Cloud's servers",
+  expression: `ip.src.asnum eq 45102 and any(http.request.headers["sec-fetch-dest"][*] eq "document") and ${unknownVisitor}`,
   action: "managed_challenge",
 } satisfies Cloudflare.Ruleset.Rule;
 
 export const filterRuleset: Omit<Cloudflare.Ruleset.RulesetProps, "zone"> = {
   name: "stargrep-filters",
   phase: "http_request_firewall_custom",
-  rules: [blockMetaCrawler, checkFilters],
+  rules: [blockMetaCrawler, checkFilters, checkScraperNetwork],
 };
 
 // The zone resource only adopts the zone so the rulesets can name it. Zones default to retain, so a destroy leaves it.
